@@ -8,37 +8,62 @@ import {
   Shuffle,
   Sparkles,
   Swords,
+  Users,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react'
-import { getAdmiralRank } from '../data/roguelite'
+import { BIOME_LABELS, getAdmiralRank } from '../data/roguelite'
 import { ALL_OPPONENT_LIST, PLAYABLE_SHIP_LIST, SHIP_CLASSES } from '../data/ships'
-import type { CareerRecord, GameMode, PlayerShipClassId, ShipClassId } from '../types/game'
-import { ShieldBubble } from './ShieldBubble'
+import { ShipPreview3D } from '../three/ShipPreview3D'
+import type {
+  CareerRecord,
+  GameMode,
+  PlayerShipClassId,
+  ShipClassId,
+  SkirmishSize,
+  SpaceBiomeId,
+} from '../types/game'
 import { StarshipSvg } from './StarshipSvg'
 
 interface ShipSelectOverlayProps {
   selectedShipId: PlayerShipClassId
   mode: GameMode
+  skirmishSize: SkirmishSize
+  skirmishBiome: SpaceBiomeId
   opponentChoice: ShipClassId | 'random'
   career: CareerRecord
   muted: boolean
   onSelectShip: (id: PlayerShipClassId) => void
   onSelectMode: (mode: GameMode) => void
+  onSelectSkirmishSize: (size: SkirmishSize) => void
+  onSelectSkirmishBiome: (biome: SpaceBiomeId) => void
   onSelectOpponent: (id: ShipClassId | 'random') => void
   onToggleMute: () => void
   onStartBattle: () => void
 }
 
+const BIOME_KEYS: SpaceBiomeId[] = [
+  'frontier',
+  'nebula',
+  'planet',
+  'binary_star',
+  'asteroid_belt',
+  'borg_conduit',
+]
+
 export function ShipSelectOverlay({
   selectedShipId,
   mode,
+  skirmishSize,
+  skirmishBiome,
   opponentChoice,
   career,
   muted,
   onSelectShip,
   onSelectMode,
+  onSelectSkirmishSize,
+  onSelectSkirmishBiome,
   onSelectOpponent,
   onToggleMute,
   onStartBattle,
@@ -48,19 +73,18 @@ export function ShipSelectOverlay({
 
   return (
     <div className="relative z-30 flex h-dvh w-full flex-col overflow-hidden px-3 py-2.5 sm:px-6 sm:py-4">
-      {/* Top Bar: Title + Admiral Career Record + Audio Toggle */}
+      {/* Top Bar: Title + Admiral Career Record + Audio */}
       <header className="mx-auto flex w-full max-w-6xl shrink-0 flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-display text-lg sm:text-3xl font-black tracking-[0.16em] text-slate-100 uppercase">
             STARFLEET <span className="text-cyan-400">DUEL</span>
           </h1>
           <p className="font-mono-tech text-[10px] sm:text-xs tracking-widest text-slate-400 uppercase">
-            Deep Space Tactical Roguelite • 6 Starships • 5 Alien Factions
+            3D Fleet Tactical Campaign • Star Chart • 3v3 Squadron Battles
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Persistent Career Record Pill */}
           <div className="glass-panel hidden md:flex items-center gap-3 rounded-xl px-3 py-1.5 text-[11px]">
             <div className="flex items-center gap-1.5 text-amber-300">
               <Award className="h-4 w-4 text-amber-400" />
@@ -78,7 +102,7 @@ export function ShipSelectOverlay({
                 STREAK <strong className="text-amber-300">{career.currentStreak}</strong>
               </span>
               <span>
-                HIGH SCORE <strong className="text-yellow-300">{career.bestScore.toLocaleString()}</strong>
+                BEST <strong className="text-yellow-300">{career.bestScore.toLocaleString()}</strong>
               </span>
             </div>
           </div>
@@ -97,16 +121,15 @@ export function ShipSelectOverlay({
 
       {/* Main Content Split */}
       <main className="mx-auto mt-2.5 sm:mt-3.5 flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-2.5 lg:grid lg:grid-cols-12 lg:gap-5">
-        {/* Left: 6 Playable Starship Class Cards */}
-        <section aria-label="Choose your starship" className="flex min-h-0 flex-col lg:col-span-5">
-          {/* Mode Switcher */}
+        {/* Left: Mode Switcher + 6 Playable Flagships */}
+        <section aria-label="Choose your flagship" className="flex min-h-0 flex-col lg:col-span-5">
           <div className="mb-2 grid grid-cols-2 gap-1.5">
             <button
-              id="mode-gauntlet"
+              id="mode-campaign"
               type="button"
-              onClick={() => onSelectMode('gauntlet')}
+              onClick={() => onSelectMode('campaign')}
               className={`glass-panel flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-left transition ${
-                mode === 'gauntlet'
+                mode === 'campaign'
                   ? 'ring-2 ring-cyan-400 bg-cyan-950/45 text-cyan-200'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
@@ -114,10 +137,10 @@ export function ShipSelectOverlay({
               <Compass className="h-4 w-4 shrink-0 text-cyan-400" />
               <div className="min-w-0">
                 <div className="font-display text-[11px] sm:text-xs font-extrabold tracking-wider uppercase truncate">
-                  Sector Gauntlet
+                  Star-Chart Campaign
                 </div>
                 <div className="font-mono-tech text-[9px] opacity-80 truncate">
-                  Upgrades • Anomalies • Borg Boss
+                  Map • Events • Starbases • Fleet
                 </div>
               </div>
             </button>
@@ -135,10 +158,10 @@ export function ShipSelectOverlay({
               <Swords className="h-4 w-4 shrink-0 text-amber-400" />
               <div className="min-w-0">
                 <div className="font-display text-[11px] sm:text-xs font-extrabold tracking-wider uppercase truncate">
-                  Quick Skirmish
+                  Fleet Skirmish
                 </div>
                 <div className="font-mono-tech text-[9px] opacity-80 truncate">
-                  Custom 1v1 • Any Alien or Ship
+                  Instant 1v1 / 2v2 / 3v3 Clash
                 </div>
               </div>
             </button>
@@ -181,15 +204,16 @@ export function ShipSelectOverlay({
           </div>
         </section>
 
-        {/* Right: Detailed Live Preview, Stats, Weapons, Ultimate & Launch */}
+        {/* Right: Real-Time Interactive 3D Three.js Ship Turntable + Loadout + Launch */}
         <section className="glass-panel flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3 sm:p-4 lg:col-span-7">
           <div className="thin-scroll min-h-0 flex-1 overflow-y-auto pr-1">
             <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-12">
-              <div className="relative mx-auto flex h-28 w-48 sm:col-span-5 sm:h-36 sm:w-full items-center justify-center">
-                <div className="animate-ship-bob-player relative h-full w-full max-w-[220px]">
-                  <StarshipSvg classId={selected.id} facing="up-right" />
-                  <ShieldBubble shieldRatio={0.85} side="player" hitTrigger={0} />
-                </div>
+              {/* Interactive Rotating 3D WebGL Starship Preview! */}
+              <div className="relative mx-auto h-36 w-full sm:col-span-5 sm:h-44 rounded-xl border border-cyan-500/20 bg-slate-950/45 overflow-hidden">
+                <ShipPreview3D classId={selected.id} faction="federation" />
+                <span className="font-mono-tech pointer-events-none absolute bottom-1.5 right-2 rounded bg-slate-950/75 px-1.5 py-0.5 text-[8px] font-bold tracking-widest text-cyan-300/80 uppercase">
+                  3D MODEL • DRAG TO SPIN
+                </span>
               </div>
 
               <div className="sm:col-span-7">
@@ -197,7 +221,7 @@ export function ShipSelectOverlay({
                   {selected.name}
                 </h2>
                 <p className="font-mono-tech text-[10px] sm:text-[11px] font-semibold text-cyan-300">
-                  {selected.className} • {selected.registry} • {selected.role}
+                  {selected.className} • {selected.registry}
                 </p>
                 <p className="mt-1 text-xs text-slate-300">{selected.tagline}</p>
 
@@ -213,17 +237,17 @@ export function ShipSelectOverlay({
                       REGEN <strong className="text-amber-300">+{selected.reactorRegen}⚡/t</strong>
                     </span>
                     <span>
-                      SHLD <strong className="text-cyan-300">+{Math.round(selected.shieldRegenPercent * 100)}%/t</strong>
+                      ULT RATE <strong className="text-yellow-300">{Math.round((selected.overdriveRate ?? 1) * 100)}%</strong>
                     </span>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* 4 Signature Moves + Captain's Overdrive Ultimate */}
+            {/* 4 Signature Moves + Overdrive Ultimate */}
             <div className="mt-2.5 sm:mt-3">
               <div className="font-mono-tech mb-1 text-[10px] font-semibold tracking-widest text-slate-400 uppercase">
-                Tactical Loadout (Keys 1–4 • Power Q/W/E • Ultimate 5/Space)
+                Flagship Weapons (1–4 • Power Q/W/E • Target Tab/Click • Ultimate 5/Space)
               </div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {selected.moves.map((move, idx) => (
@@ -274,36 +298,67 @@ export function ShipSelectOverlay({
             </div>
           </div>
 
-          {/* Bottom Action Bar */}
+          {/* Bottom Bar: Campaign Info OR Skirmish Fleet/Biome/Hostile Controls + Launch */}
           <div className="mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
             {mode === 'skirmish' ? (
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="opponent-select"
-                  className="font-mono-tech flex items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase"
-                >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* Fleet Size Toggle 1v1 / 2v2 / 3v3 */}
+                <div className="flex items-center gap-0.5 rounded-lg border border-slate-700 bg-slate-900/95 p-0.5">
+                  <Users className="mx-1 h-3.5 w-3.5 text-cyan-400" />
+                  {([1, 2, 3] as SkirmishSize[]).map((sz) => (
+                    <button
+                      key={sz}
+                      id={`skirmish-size-${sz}`}
+                      type="button"
+                      onClick={() => onSelectSkirmishSize(sz)}
+                      className={`font-mono-tech cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
+                        skirmishSize === sz
+                          ? 'bg-cyan-500 text-slate-950'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {sz}v{sz}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Hostile Flagship Selector */}
+                <div className="flex items-center gap-1">
                   <Shuffle className="h-3.5 w-3.5 text-rose-400" />
-                  Hostile:
-                </label>
+                  <select
+                    id="opponent-select"
+                    value={opponentChoice}
+                    onChange={(e) => onSelectOpponent(e.target.value as ShipClassId | 'random')}
+                    className="font-mono-tech rounded-lg border border-slate-700 bg-slate-900/95 px-2 py-1 text-[11px] font-semibold text-slate-200 focus:border-cyan-400 focus:outline-none"
+                  >
+                    <option value="random">Random Alien Flagship</option>
+                    {ALL_OPPONENT_LIST.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.isBoss ? '☠ BOSS: ' : ''}
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Space Biome Selector */}
                 <select
-                  id="opponent-select"
-                  value={opponentChoice}
-                  onChange={(e) => onSelectOpponent(e.target.value as ShipClassId | 'random')}
-                  className="font-mono-tech rounded-lg border border-slate-700 bg-slate-900/95 px-2 py-1.5 text-xs font-semibold text-slate-200 focus:border-cyan-400 focus:outline-none"
+                  id="biome-select"
+                  value={skirmishBiome}
+                  onChange={(e) => onSelectSkirmishBiome(e.target.value as SpaceBiomeId)}
+                  className="font-mono-tech rounded-lg border border-slate-700 bg-slate-900/95 px-2 py-1 text-[11px] font-semibold text-cyan-200 focus:border-cyan-400 focus:outline-none"
                 >
-                  <option value="random">Random Alien / Rival</option>
-                  {ALL_OPPONENT_LIST.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.isBoss ? '☠ BOSS: ' : ''}
-                      {s.name} ({s.className})
+                  {BIOME_KEYS.map((bk) => (
+                    <option key={bk} value={bk}>
+                      {BIOME_LABELS[bk].name}
                     </option>
                   ))}
                 </select>
               </div>
             ) : (
               <div className="font-mono-tech text-[10px] sm:text-[11px] text-slate-300">
-                <span className="text-cyan-300 font-bold">GAUNTLET:</span> Klingon → Cardassian → Romulan → Dominion →{' '}
-                <span className="text-emerald-400 font-bold">Borg Cube Boss</span> → Endless!
+                <span className="text-cyan-300 font-bold">CAMPAIGN:</span> Plot Star-Chart → Story Events & Starbases → Recruit Wingmen →{' '}
+                <span className="text-emerald-400 font-bold">Borg Armada Boss!</span>
               </div>
             )}
 
@@ -314,7 +369,7 @@ export function ShipSelectOverlay({
               className="font-display inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 px-5 py-2 text-xs sm:text-sm font-extrabold tracking-widest text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.4)] hover:from-cyan-400 hover:to-sky-400 active:scale-[0.98] transition uppercase"
             >
               <Play className="h-4 w-4 fill-slate-950" />
-              {mode === 'gauntlet' ? 'Launch Gauntlet' : 'Engage Skirmish'}
+              {mode === 'campaign' ? 'Open Star Chart' : `Launch ${skirmishSize}v${skirmishSize} Fleet`}
             </button>
           </div>
         </section>

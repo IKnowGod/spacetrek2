@@ -11,13 +11,24 @@ export type EnemyShipClassId =
   | 'romulan_warbird'
   | 'cardassian_galor'
   | 'dominion_bug'
+  | 'borg_sphere'
   | 'borg_cube'
 
 export type ShipClassId = PlayerShipClassId | EnemyShipClassId
 
 export type FactionId = 'federation' | 'klingon' | 'romulan' | 'cardassian' | 'dominion' | 'borg'
 
-export type GameMode = 'gauntlet' | 'skirmish'
+export type GameMode = 'campaign' | 'skirmish'
+
+export type SkirmishSize = 1 | 2 | 3
+
+export type SpaceBiomeId =
+  | 'frontier'
+  | 'nebula'
+  | 'planet'
+  | 'binary_star'
+  | 'asteroid_belt'
+  | 'borg_conduit'
 
 export type PowerStance = 'weapons' | 'shields' | 'impulse'
 
@@ -46,13 +57,11 @@ export type AttackVfxType =
   | 'overcharge'
   | 'saucer_separation'
   | 'countermeasures'
-  // Alien & Boss VFX
   | 'disruptor_bolts'
   | 'spiral_disruptor'
   | 'polaron_beam'
   | 'borg_cutting_beam'
   | 'borg_assimilation'
-  // Captain Ultimates
   | 'ult_alpha_overload'
   | 'ult_picard_maneuver'
   | 'ult_omega_barrage'
@@ -71,6 +80,7 @@ export type StatusEffectId =
   | 'plasmaBurn'
   | 'reactorSurge'
   | 'staggered'
+  | 'flanked'
   | 'adaptedEnergy'
   | 'adaptedKinetic'
 
@@ -89,14 +99,16 @@ export interface MoveDefinition {
   damageType: DamageType
   powerCost: number
   baseDamage: number
-  accuracy: number // 0 to 100
-  critChance: number // 0 to 100
+  accuracy: number
+  critChance: number
   vfx: AttackVfxType
   subtitle: string
   tooltip: string
   oneTimeUse?: boolean
   isUltimate?: boolean
   guaranteedCrit?: boolean
+  /** Hits ALL surviving enemy ships (e.g. Wide-Beam, Fighters, Ultimates) */
+  aoeSplashRatio?: number
   shieldMultiplierOverride?: number
   armorMultiplierOverride?: number
   hullMultiplierOverride?: number
@@ -110,7 +122,6 @@ export interface MoveDefinition {
   selfStatuses?: Array<{ id: StatusEffectId; turns: number }>
   targetStatuses?: Array<{ id: StatusEffectId; turns: number }>
   heavyImpact?: boolean
-  /** Telegraphed short warning label shown when enemy intends to use this move */
   intentTag?: string
 }
 
@@ -131,7 +142,9 @@ export interface ShipClassDefinition {
   maxReactor: number
   reactorRegen: number
   shieldRegenPercent: number
-  baseEvasion: number // percentage 0..100
+  baseEvasion: number
+  /** Multiplier on Overdrive gain (fast agile ships charge ultimates quicker for fair balance) */
+  overdriveRate?: number
   moves: [MoveDefinition, MoveDefinition, MoveDefinition, MoveDefinition]
   ultimate?: MoveDefinition
 }
@@ -158,6 +171,7 @@ export interface UpgradeDefinition {
   name: string
   category: 'offense' | 'defense' | 'tactical'
   rarity: 'standard' | 'rare' | 'prototype'
+  cost: number
   shortTag: string
   description: string
   synergyHint: string
@@ -178,8 +192,29 @@ export interface SectorAnomaly {
   accentClass: string
 }
 
+export type EscortRoleId = 'saber_phaser' | 'defiant_raider' | 'intrepid_medic' | 'akira_carrier'
+
+export interface EscortTemplate {
+  id: EscortRoleId
+  shipClassId: PlayerShipClassId
+  name: string
+  roleLabel: string
+  cost: number
+  description: string
+  maxShields: number
+  maxArmor: number
+  maxHull: number
+  actionMove: MoveDefinition
+  /** Optional support shield heal applied to player Flagship every turn */
+  flagshipShieldSupport?: number
+}
+
 export interface ShipBattleState {
+  uid: string
   side: 'player' | 'enemy'
+  slotIndex: number // 0 = Flagship/Center, 1 = Wingman Port, 2 = Wingman Starboard
+  isFlagship: boolean
+  escortRole?: EscortRoleId
   classId: ShipClassId
   faction: FactionId
   isBoss?: boolean
@@ -197,7 +232,8 @@ export interface ShipBattleState {
   reactorRegen: number
   shieldRegenPercent: number
   baseEvasion: number
-  overdrive: number // 0 to 100
+  overdriveRate: number
+  overdrive: number
   stance: PowerStance
   statuses: StatusEffect[]
   usedOneTimeMoves: string[]
@@ -205,18 +241,69 @@ export interface ShipBattleState {
   firstAttackDone: boolean
 }
 
-export type GameScreen = 'select' | 'combat' | 'upgrade' | 'summary'
+export type MapNodeType = 'start' | 'combat' | 'event' | 'starbase' | 'elite' | 'boss'
+
+export interface CampaignNode {
+  id: string
+  col: number // 0..5 (Beginning -> Middle -> Climax Boss)
+  row: number // 0..2
+  type: MapNodeType
+  name: string
+  biome: SpaceBiomeId
+  anomaly: AnomalyId
+  nextIds: string[]
+  visited: boolean
+  enemyRoster?: ShipClassId[]
+  enemyScale?: number
+  rewardDilithium?: number
+  eventId?: string
+}
+
+export interface CampaignMap {
+  sector: number
+  sectorTitle: string
+  nodes: CampaignNode[]
+  currentNodeId: string
+}
+
+export interface StoryChoice {
+  id: string
+  label: string
+  sublabel: string
+  outcomeText: string
+  dilithiumDelta?: number
+  hullDeltaPct?: number
+  freeUpgrade?: boolean
+  recruitEscort?: EscortRoleId
+  triggerCombat?: {
+    enemies: ShipClassId[]
+    biome: SpaceBiomeId
+    rewardDilithium: number
+  }
+}
+
+export interface StoryEventDefinition {
+  id: string
+  title: string
+  tag: string
+  biome: SpaceBiomeId
+  narrative: string
+  choices: StoryChoice[]
+}
+
+export type GameScreen = 'select' | 'map' | 'event' | 'starbase' | 'combat' | 'upgrade' | 'summary'
 
 export type TurnPhase =
   | 'player_input'
   | 'player_animating'
+  | 'wingmen_animating'
   | 'enemy_thinking'
   | 'enemy_animating'
   | 'game_over'
 
 export interface FloatingTextItem {
   id: string
-  side: 'player' | 'enemy'
+  shipUid: string
   text: string
   subtext?: string
   tone: 'shield' | 'armor' | 'hull' | 'crit' | 'miss' | 'heal' | 'status' | 'debuff' | 'break'
@@ -255,11 +342,11 @@ export interface CombatResolution {
   summaryLine: string
 }
 
-export interface ActiveVfxEvent {
+export interface ActiveVfx3D {
   id: string
   vfx: AttackVfxType
-  attacker: 'player' | 'enemy'
-  target: 'player' | 'enemy'
+  attackerUid: string
+  targetUids: string[]
   hit: boolean
   isCrit: boolean
   shieldHit: boolean
@@ -268,9 +355,18 @@ export interface ActiveVfxEvent {
   durationMs: number
 }
 
+export interface ExplosionEvent3D {
+  id: string
+  shipUid: string
+  intensity: 'hit' | 'heavy' | 'destroy'
+  color: string
+  startedAt: number
+}
+
 export interface BattleStats {
   mode: GameMode
   sector: number
+  nodesCleared: number
   shipsDefeated: number
   turns: number
   playerDamageDealt: number
@@ -279,6 +375,7 @@ export interface BattleStats {
   playerHighestHit: number
   shieldBreaks: number
   ultimatesFired: number
+  dilithiumEarned: number
   score: number
   winner: 'player' | 'enemy' | null
 }

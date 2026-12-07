@@ -1,7 +1,8 @@
-import { SHIP_CLASSES, STATUS_METADATA } from '../data/ships'
+import { ESCORT_TEMPLATES, SHIP_CLASSES, STATUS_METADATA } from '../data/ships'
 import type {
   AnomalyId,
   CombatResolution,
+  EscortRoleId,
   MoveDefinition,
   ShipBattleState,
   ShipClassId,
@@ -13,6 +14,7 @@ import type {
 export function createShipBattleState(
   classId: ShipClassId,
   side: 'player' | 'enemy',
+  slotIndex = 0,
   scaleFactor = 1,
   playerUpgrades: UpgradeId[] = []
 ): ShipBattleState {
@@ -26,7 +28,7 @@ export function createShipBattleState(
   let baseEvasion = def.baseEvasion
   let startingOverdrive = 0
 
-  if (side === 'player') {
+  if (side === 'player' && slotIndex === 0) {
     if (playerUpgrades.includes('polarized_plating')) maxArmor += 60
     if (playerUpgrades.includes('reinforced_bulkheads')) maxHull += 85
     if (playerUpgrades.includes('aux_warp_core')) {
@@ -36,12 +38,17 @@ export function createShipBattleState(
     if (playerUpgrades.includes('impulse_overhaul')) baseEvasion += 14
   }
 
+  const suffix = slotIndex > 0 ? `-${slotIndex + 1}` : ''
+
   return {
+    uid: `${side}-${slotIndex}-${classId}-${Math.random().toString(36).slice(2, 6)}`,
     side,
+    slotIndex,
+    isFlagship: slotIndex === 0,
     classId,
     faction: def.faction,
     isBoss: def.isBoss,
-    name: side === 'enemy' && def.playable ? getRivalFederationName(classId) : def.name,
+    name: `${side === 'enemy' && def.playable ? getRivalFederationName(classId) : def.name}${suffix}`,
     registry: side === 'enemy' && def.playable ? getRivalFederationRegistry(classId) : def.registry,
     className: def.className,
     shields: maxShields,
@@ -55,6 +62,7 @@ export function createShipBattleState(
     reactorRegen,
     shieldRegenPercent: def.shieldRegenPercent,
     baseEvasion,
+    overdriveRate: def.overdriveRate ?? 1.0,
     overdrive: startingOverdrive,
     stance: 'weapons',
     statuses: [],
@@ -64,8 +72,54 @@ export function createShipBattleState(
   }
 }
 
-/** Carry player ship forward into next Gauntlet sector with spacedock repair & newly drafted upgrade */
-export function prepareShipForNextSector(
+const ALT_ESCORT_NAMES: Record<EscortRoleId, string[]> = {
+  saber_phaser: ['USS Yeager', 'USS Monitor', 'USS Saber'],
+  defiant_raider: ['USS Sao Paulo', 'USS Valiant-II', 'USS Chimera'],
+  intrepid_medic: ['USS Equinox', 'USS Bellerophon', 'USS Nova'],
+  akira_carrier: ['USS Rabin', 'USS Spector', 'USS Lexington'],
+}
+
+export function createEscortWingmanState(
+  roleId: EscortRoleId,
+  slotIndex: number,
+  existingNames: string[] = []
+): ShipBattleState {
+  const tmpl = ESCORT_TEMPLATES[roleId]
+  const pool = ALT_ESCORT_NAMES[roleId]
+  const uniqueName = pool.find((n) => !existingNames.includes(n)) ?? `${tmpl.name}-${slotIndex + 1}`
+  return {
+    uid: `player-escort-${slotIndex}-${roleId}-${Math.random().toString(36).slice(2, 6)}`,
+    side: 'player',
+    slotIndex,
+    isFlagship: false,
+    escortRole: roleId,
+    classId: tmpl.shipClassId,
+    faction: 'federation',
+    name: uniqueName,
+    registry: `ESC-${slotIndex + 1}`,
+    className: tmpl.roleLabel,
+    shields: tmpl.maxShields,
+    maxShields: tmpl.maxShields,
+    armor: tmpl.maxArmor,
+    maxArmor: tmpl.maxArmor,
+    hull: tmpl.maxHull,
+    maxHull: tmpl.maxHull,
+    reactor: 100,
+    maxReactor: 100,
+    reactorRegen: 25,
+    shieldRegenPercent: 0.08,
+    baseEvasion: 15,
+    overdriveRate: 1,
+    overdrive: 0,
+    stance: 'weapons',
+    statuses: [],
+    usedOneTimeMoves: [],
+    saucerSeparated: false,
+    firstAttackDone: false,
+  }
+}
+
+export function applyUpgradeToFlagship(
   prevShip: ShipBattleState,
   newUpgrade: UpgradeId,
   allUpgrades: UpgradeId[]
@@ -80,7 +134,6 @@ export function prepareShipForNextSector(
     overdrive: Math.max(prevShip.overdrive, allUpgrades.includes('aux_warp_core') ? 30 : 15),
   }
 
-  // Apply immediate permanent upgrade stat boosts
   if (newUpgrade === 'polarized_plating') {
     ship.maxArmor += 60
     ship.armor = Math.min(ship.maxArmor, ship.armor + 60)
@@ -94,12 +147,23 @@ export function prepareShipForNextSector(
     ship.baseEvasion += 14
   }
 
-  // Spacedock Field Repair between sectors: full Shields, +60% Armor, +40% Hull
-  ship.shields = ship.maxShields
-  ship.armor = Math.min(ship.maxArmor, Math.round(ship.armor + ship.maxArmor * 0.6))
-  ship.hull = Math.min(ship.maxHull, Math.round(ship.hull + ship.maxHull * 0.4))
-
   return ship
+}
+
+export function fieldRepairFleet(fleet: ShipBattleState[], hullRestorePct = 0.25): ShipBattleState[] {
+  return fleet
+    .filter((s) => s.isFlagship || s.hull > 0)
+    .map((s) => ({
+      ...s,
+      statuses: [],
+      usedOneTimeMoves: [],
+      saucerSeparated: false,
+      firstAttackDone: false,
+      reactor: s.maxReactor,
+      shields: s.maxShields,
+      armor: Math.min(s.maxArmor, Math.round(s.armor + s.maxArmor * 0.65)),
+      hull: Math.max(1, Math.min(s.maxHull, Math.round(s.hull + s.maxHull * hullRestorePct))),
+    }))
 }
 
 function getRivalFederationName(classId: ShipClassId): string {
@@ -170,12 +234,12 @@ export function getEffectiveMoveCost(
 
 export function getEffectiveEvasion(ship: ShipBattleState, anomaly: AnomalyId = 'clear_space'): number {
   let evasion = ship.baseEvasion
-  if (ship.side === 'player') {
+  if (ship.side === 'player' && ship.isFlagship) {
     if (ship.stance === 'weapons') evasion -= 10
     if (ship.stance === 'impulse') evasion += 18
   }
   if (hasStatus(ship, 'evasive')) evasion += 35
-  if (hasStatus(ship, 'cloakAmbush')) evasion += 18
+  if (hasStatus(ship, 'cloakAmbush')) evasion += 20
   if (anomaly === 'mutara_nebula' || anomaly === 'asteroid_field') evasion += 8
   return Math.max(0, Math.min(76, evasion))
 }
@@ -222,7 +286,6 @@ export function getAffinities(
         ? (move.hullMultiplierOverride ?? 1.25)
         : (move.hullMultiplierOverride ?? 0.75)
 
-  // Phase Modulators upgrade lets player kinetic torpedoes punch much harder into shields
   if (attackerIsPlayer && move.damageType === 'kinetic' && playerUpgrades.includes('phase_modulators')) {
     shieldMult = Math.min(1.35, shieldMult + 0.4)
   }
@@ -237,6 +300,8 @@ export function resolveMoveExecution(
   options?: {
     playerUpgrades?: UpgradeId[]
     anomaly?: AnomalyId
+    damageScale?: number // e.g. 0.5 for AoE splash hits
+    skipResourceSpend?: boolean
   }
 ): {
   attacker: ShipBattleState
@@ -245,6 +310,7 @@ export function resolveMoveExecution(
 } {
   const playerUpgrades = options?.playerUpgrades ?? []
   const anomaly = options?.anomaly ?? 'clear_space'
+  const damageScale = options?.damageScale ?? 1.0
   const attackerIsPlayer = attackerIn.side === 'player'
   const defenderIsPlayer = defenderIn.side === 'player'
 
@@ -259,18 +325,19 @@ export function resolveMoveExecution(
     usedOneTimeMoves: [...defenderIn.usedOneTimeMoves],
   }
 
-  // Spend Reactor Power or Overdrive Meter
-  if (move.isUltimate) {
-    attacker.overdrive = 0
-  } else {
-    const cost = getEffectiveMoveCost(attacker, move, attackerIsPlayer ? playerUpgrades : [])
-    attacker.reactor = Math.max(0, attacker.reactor - cost)
-  }
+  if (!options?.skipResourceSpend) {
+    if (move.isUltimate) {
+      attacker.overdrive = 0
+    } else {
+      const cost = getEffectiveMoveCost(attacker, move, attackerIsPlayer ? playerUpgrades : [])
+      attacker.reactor = Math.max(0, attacker.reactor - cost)
+    }
 
-  if (move.oneTimeUse) {
-    attacker.usedOneTimeMoves.push(move.id)
-    if (move.id === 'emergency_saucer_sep') {
-      attacker.saucerSeparated = true
+    if (move.oneTimeUse) {
+      attacker.usedOneTimeMoves.push(move.id)
+      if (move.id === 'emergency_saucer_sep') {
+        attacker.saucerSeparated = true
+      }
     }
   }
 
@@ -285,44 +352,43 @@ export function resolveMoveExecution(
   const appliedSelfStatuses: StatusEffectId[] = []
   const appliedTargetStatuses: StatusEffectId[] = []
 
-  if (move.cleansesDebuffs) {
-    const before = attacker.statuses.length
-    attacker.statuses = attacker.statuses.filter((s) => s.isBuff)
-    if (attacker.statuses.length < before) cleansedDebuffs = true
-  }
-
-  if (move.restoreShields) {
-    const before = attacker.shields
-    attacker.shields = Math.min(attacker.maxShields, attacker.shields + move.restoreShields)
-    shieldRestored += Math.round(attacker.shields - before)
-  }
-  if (move.restoreArmor) {
-    const before = attacker.armor
-    attacker.armor = Math.min(attacker.maxArmor, attacker.armor + move.restoreArmor)
-    armorRestored += Math.round(attacker.armor - before)
-  }
-  if (move.restoreHull) {
-    const before = attacker.hull
-    attacker.hull = Math.min(attacker.maxHull, attacker.hull + move.restoreHull)
-    hullRestored += Math.round(attacker.hull - before)
-  }
-  if (move.restoreReactor) {
-    const before = attacker.reactor
-    attacker.reactor = Math.min(attacker.maxReactor, attacker.reactor + move.restoreReactor)
-    reactorRestored += Math.round(attacker.reactor - before)
-  }
-
-  if (move.selfStatuses) {
-    for (const st of move.selfStatuses) {
-      attacker.statuses = addOrRefreshStatus(attacker.statuses, st.id, st.turns)
-      appliedSelfStatuses.push(st.id)
+  if (!options?.skipResourceSpend) {
+    if (move.cleansesDebuffs) {
+      const before = attacker.statuses.length
+      attacker.statuses = attacker.statuses.filter((s) => s.isBuff)
+      if (attacker.statuses.length < before) cleansedDebuffs = true
+    }
+    if (move.restoreShields) {
+      const before = attacker.shields
+      attacker.shields = Math.min(attacker.maxShields, attacker.shields + move.restoreShields)
+      shieldRestored += Math.round(attacker.shields - before)
+    }
+    if (move.restoreArmor) {
+      const before = attacker.armor
+      attacker.armor = Math.min(attacker.maxArmor, attacker.armor + move.restoreArmor)
+      armorRestored += Math.round(attacker.armor - before)
+    }
+    if (move.restoreHull) {
+      const before = attacker.hull
+      attacker.hull = Math.min(attacker.maxHull, attacker.hull + move.restoreHull)
+      hullRestored += Math.round(attacker.hull - before)
+    }
+    if (move.restoreReactor) {
+      const before = attacker.reactor
+      attacker.reactor = Math.min(attacker.maxReactor, attacker.reactor + move.restoreReactor)
+      reactorRestored += Math.round(attacker.reactor - before)
+    }
+    if (move.selfStatuses) {
+      for (const st of move.selfStatuses) {
+        attacker.statuses = addOrRefreshStatus(attacker.statuses, st.id, st.turns)
+        appliedSelfStatuses.push(st.id)
+      }
     }
   }
 
-  // Pure utility move without offensive component
   if (move.baseDamage <= 0 && (!move.targetStatuses || move.targetStatuses.length === 0)) {
-    if (attackerIsPlayer && !move.isUltimate) {
-      overdriveGainedAttacker = anomaly === 'tachyon_rift' ? 22 : 14
+    if (attackerIsPlayer && attacker.isFlagship && !move.isUltimate) {
+      overdriveGainedAttacker = Math.round((anomaly === 'tachyon_rift' ? 22 : 15) * attacker.overdriveRate)
       attacker.overdrive = Math.min(100, attacker.overdrive + overdriveGainedAttacker)
     }
     const parts: string[] = []
@@ -363,35 +429,33 @@ export function resolveMoveExecution(
     }
   }
 
-  // Accuracy vs Evasion check (Ultimates always hit!)
   const defenderEvasion = getEffectiveEvasion(defender, anomaly)
   let accuracyBonus = hasStatus(attacker, 'targetLock') ? 22 : 0
   if (attackerIsPlayer && playerUpgrades.includes('targeting_subroutines')) accuracyBonus += 12
   if (anomaly === 'mutara_nebula') accuracyBonus -= 10
   const hitChance = move.isUltimate
     ? 100
-    : Math.max(32, Math.min(100, move.accuracy + accuracyBonus - defenderEvasion))
+    : Math.max(35, Math.min(100, move.accuracy + accuracyBonus - defenderEvasion))
   const hit = Math.random() * 100 <= hitChance
 
   const hadCloakAmbush = hasStatus(attacker, 'cloakAmbush')
-  if (hadCloakAmbush) {
+  if (hadCloakAmbush && !options?.skipResourceSpend) {
     attacker.statuses = attacker.statuses.filter((s) => s.id !== 'cloakAmbush')
   }
 
   const wasStaggered = hasStatus(attacker, 'staggered')
-  if (wasStaggered) {
+  if (wasStaggered && !options?.skipResourceSpend) {
     attacker.statuses = attacker.statuses.filter((s) => s.id !== 'staggered')
   }
 
   if (!hit) {
-    // Impulse Thruster Overhaul: dodging grants +20 Reactor & +25% Overdrive!
-    if (defenderIsPlayer && playerUpgrades.includes('impulse_overhaul')) {
+    if (defenderIsPlayer && defender.isFlagship && playerUpgrades.includes('impulse_overhaul')) {
       defender.reactor = Math.min(defender.maxReactor, defender.reactor + 20)
       defender.overdrive = Math.min(100, defender.overdrive + 25)
       overdriveGainedDefender = 25
-    } else if (defenderIsPlayer) {
-      defender.overdrive = Math.min(100, defender.overdrive + 12)
-      overdriveGainedDefender = 12
+    } else if (defenderIsPlayer && defender.isFlagship) {
+      defender.overdrive = Math.min(100, defender.overdrive + 14)
+      overdriveGainedDefender = 14
     }
 
     return {
@@ -418,34 +482,35 @@ export function resolveMoveExecution(
         appliedTargetStatuses,
         cleansedDebuffs,
         heavyImpact: false,
-        summaryLine: `${attacker.name} fired ${move.name} — ${defender.name} evaded the salvo!`,
+        summaryLine: `${attacker.name} fired ${move.name} — ${defender.name} evaded!`,
       },
     }
   }
 
-  // First-strike Alpha Protocol check
   const isAlphaProtocol =
-    attackerIsPlayer && !attacker.firstAttackDone && playerUpgrades.includes('tactical_alpha')
-  attacker.firstAttackDone = true
+    attackerIsPlayer &&
+    attacker.isFlagship &&
+    !attacker.firstAttackDone &&
+    !options?.skipResourceSpend &&
+    playerUpgrades.includes('tactical_alpha')
+  if (!options?.skipResourceSpend) attacker.firstAttackDone = true
 
-  // Critical hit roll
   let critChance = move.critChance
-  if (attackerIsPlayer && attacker.stance === 'weapons') critChance += 10
+  if (attackerIsPlayer && attacker.isFlagship && attacker.stance === 'weapons') critChance += 10
   if (attackerIsPlayer && playerUpgrades.includes('targeting_subroutines')) critChance += 18
   if (anomaly === 'asteroid_field' && move.damageType === 'kinetic') critChance += 20
   if (hasStatus(attacker, 'targetLock')) critChance += 25
-  if (hadCloakAmbush) critChance += 30
+  if (hadCloakAmbush) critChance += 35
   const isCrit =
     move.baseDamage > 0 &&
     Boolean(move.guaranteedCrit || isAlphaProtocol || Math.random() * 100 <= Math.min(90, critChance))
 
-  // Raw damage calculation with stances, upgrades, anomalies, stagger, and Borg adaptation
   const variance = 0.94 + Math.random() * 0.12
-  let rawDamage = move.baseDamage * variance
+  let rawDamage = move.baseDamage * damageScale * variance
 
-  if (attackerIsPlayer) {
+  if (attackerIsPlayer && attacker.isFlagship) {
     if (attacker.stance === 'weapons') rawDamage *= 1.25
-    else rawDamage *= 0.9 // Shields or Impulse trade 10% offense for utility/defense
+    else rawDamage *= 0.9
     if (move.damageType === 'kinetic' && playerUpgrades.includes('autoloading_bays')) {
       rawDamage *= 1.2
     }
@@ -454,15 +519,16 @@ export function resolveMoveExecution(
 
   if (anomaly === 'ion_storm' && move.damageType === 'energy') rawDamage *= 1.25
   if (hasStatus(attacker, 'weaponOvercharge')) rawDamage *= 1.35
-  if (wasStaggered) rawDamage *= 0.65
+  if (wasStaggered) rawDamage *= 0.6
+  if (hasStatus(defender, 'flanked')) rawDamage *= 1.2
   if (isCrit) rawDamage *= 1.5
 
-  // Borg Adaptation check (unless firing an Ultimate, which overwhelms adaptation!)
+  // Borg Adaptation (30% mitigation; bypassed by Ultimates or switching damage type!)
   if (!move.isUltimate) {
     if (move.damageType === 'energy' && hasStatus(defender, 'adaptedEnergy')) {
-      rawDamage *= 0.65
+      rawDamage *= 0.7
     } else if (move.damageType === 'kinetic' && hasStatus(defender, 'adaptedKinetic')) {
-      rawDamage *= 0.65
+      rawDamage *= 0.7
     }
   }
 
@@ -473,7 +539,9 @@ export function resolveMoveExecution(
   )
 
   let shieldDefenseFactor = hasStatus(defender, 'shieldHardening') ? 0.75 : 1.0
-  if (defenderIsPlayer && defender.stance === 'shields') shieldDefenseFactor *= 0.75
+  if (defenderIsPlayer && defender.isFlagship && defender.stance === 'shields') {
+    shieldDefenseFactor *= 0.75
+  }
 
   let hullDefenseFactor = hasStatus(defender, 'reinforcedHull') ? 0.75 : 1.0
   if (defenderIsPlayer && playerUpgrades.includes('polarized_plating')) hullDefenseFactor *= 0.85
@@ -484,7 +552,6 @@ export function resolveMoveExecution(
   let hullDamage = 0
   let remainingRaw = rawDamage
 
-  // Step 1: Shields absorb incoming damage first
   if (defender.shields > 0 && remainingRaw > 0) {
     const effectiveVsShield = remainingRaw * shieldMult * shieldDefenseFactor
     if (effectiveVsShield <= defender.shields) {
@@ -499,7 +566,6 @@ export function resolveMoveExecution(
     }
   }
 
-  // Step 2: Ablative Armor
   if (defender.armor > 0 && remainingRaw > 0) {
     const flatReduced = Math.max(4, remainingRaw - 8)
     const mitigated = flatReduced * 0.75 * hullDefenseFactor
@@ -521,12 +587,10 @@ export function resolveMoveExecution(
       remainingRaw = 0
     }
   } else if (remainingRaw > 0) {
-    // Step 3: Exposed Hull
     hullDamage = Math.round(remainingRaw * hullMult * hullDefenseFactor)
     defender.hull = Math.max(0, defender.hull - hullDamage)
   }
 
-  // SHIELD BREAK MECHANIC! Shattering shields from >0 to 0 staggers defender & boosts attacker!
   let shieldBreakTriggered = false
   let shieldBreakBonusDmg = 0
   if (hadShieldsBefore && defender.shields <= 0 && defender.hull > 0) {
@@ -534,15 +598,15 @@ export function resolveMoveExecution(
     defender.statuses = addOrRefreshStatus(defender.statuses, 'staggered', 1)
     appliedTargetStatuses.push('staggered')
 
-    // Attacker gets +20⚡ Reactor & +25% Overdrive on Shield Break
-    const beforeR = attacker.reactor
-    attacker.reactor = Math.min(attacker.maxReactor, attacker.reactor + 20)
-    reactorRestored += Math.round(attacker.reactor - beforeR)
-    if (attackerIsPlayer && !move.isUltimate) {
-      overdriveGainedAttacker += 25
+    if (!options?.skipResourceSpend) {
+      const beforeR = attacker.reactor
+      attacker.reactor = Math.min(attacker.maxReactor, attacker.reactor + 25)
+      reactorRestored += Math.round(attacker.reactor - beforeR)
+      if (attackerIsPlayer && attacker.isFlagship && !move.isUltimate) {
+        overdriveGainedAttacker += Math.round(25 * attacker.overdriveRate)
+      }
     }
 
-    // Quantum Harmonics upgrade explodes for +65 bonus Armor/Hull damage!
     if (attackerIsPlayer && playerUpgrades.includes('quantum_harmonics')) {
       shieldBreakBonusDmg = 65
       if (defender.armor > 0) {
@@ -561,7 +625,6 @@ export function resolveMoveExecution(
 
   const totalDamage = shieldDamage + armorDamage + hullDamage
 
-  // Feedback Shield Grid: reflect 30% of shield damage back at enemy!
   let reflectedDamage = 0
   if (defenderIsPlayer && shieldDamage > 0 && playerUpgrades.includes('feedback_shields')) {
     reflectedDamage = Math.max(6, Math.round(shieldDamage * 0.3))
@@ -575,7 +638,6 @@ export function resolveMoveExecution(
     }
   }
 
-  // Shield leech (move trait + Vampiric Deflector upgrade)
   let leechRatio = move.shieldLeechRatio ?? 0
   if (attackerIsPlayer && move.damageType === 'energy' && playerUpgrades.includes('vampiric_deflector')) {
     leechRatio += 0.18
@@ -587,16 +649,14 @@ export function resolveMoveExecution(
     shieldRestored += Math.round(attacker.shields - before)
   }
 
-  // Overclocked Capacitors: Crits refund +15⚡ and +20% Overdrive!
-  if (attackerIsPlayer && isCrit && playerUpgrades.includes('overclocked_capacitors')) {
+  if (attackerIsPlayer && attacker.isFlagship && isCrit && playerUpgrades.includes('overclocked_capacitors')) {
     const beforeR = attacker.reactor
     attacker.reactor = Math.min(attacker.maxReactor, attacker.reactor + 15)
     reactorRestored += Math.round(attacker.reactor - beforeR)
     if (!move.isUltimate) overdriveGainedAttacker += 20
   }
 
-  // Reactor siphon
-  if (move.drainReactor && move.drainReactor > 0) {
+  if (move.drainReactor && move.drainReactor > 0 && !options?.skipResourceSpend) {
     const drained = Math.min(defender.reactor, move.drainReactor)
     defender.reactor = Math.max(0, defender.reactor - drained)
     reactorDrained = drained
@@ -607,7 +667,6 @@ export function resolveMoveExecution(
     }
   }
 
-  // Apply debuffs from move
   if (move.targetStatuses) {
     for (const st of move.targetStatuses) {
       defender.statuses = addOrRefreshStatus(defender.statuses, st.id, st.turns)
@@ -615,7 +674,6 @@ export function resolveMoveExecution(
     }
   }
 
-  // Upgrade-triggered debuffs on hit
   if (attackerIsPlayer && move.baseDamage > 0) {
     if (move.damageType === 'energy' && playerUpgrades.includes('subspace_coils')) {
       defender.statuses = addOrRefreshStatus(defender.statuses, 'subsystemBreach', 2)
@@ -631,7 +689,6 @@ export function resolveMoveExecution(
     }
   }
 
-  // Borg Cube Adaptation: after being hit by Energy or Kinetic, Cube adapts for 2 turns!
   if (defender.classId === 'borg_cube' && defender.hull > 0 && move.baseDamage > 0) {
     if (move.damageType === 'energy') {
       defender.statuses = defender.statuses.filter((s) => s.id !== 'adaptedKinetic')
@@ -642,14 +699,13 @@ export function resolveMoveExecution(
     }
   }
 
-  // Overdrive Meter charging for Player
   const riftMult = anomaly === 'tachyon_rift' ? 1.3 : 1.0
-  if (attackerIsPlayer && !move.isUltimate) {
-    overdriveGainedAttacker += Math.round((16 + Math.min(20, totalDamage * 0.14)) * riftMult)
+  if (attackerIsPlayer && attacker.isFlagship && !move.isUltimate && !options?.skipResourceSpend) {
+    overdriveGainedAttacker += Math.round((16 + Math.min(20, totalDamage * 0.14)) * riftMult * attacker.overdriveRate)
     attacker.overdrive = Math.min(100, attacker.overdrive + overdriveGainedAttacker)
   }
-  if (defenderIsPlayer && totalDamage > 0) {
-    overdriveGainedDefender += Math.round((12 + Math.min(18, totalDamage * 0.12)) * riftMult)
+  if (defenderIsPlayer && defender.isFlagship && totalDamage > 0) {
+    overdriveGainedDefender += Math.round((12 + Math.min(18, totalDamage * 0.12)) * riftMult * defender.overdriveRate)
     defender.overdrive = Math.min(100, defender.overdrive + overdriveGainedDefender)
   }
 
@@ -714,7 +770,6 @@ export function processEndOfTurn(
     return { ship, shieldRegen: 0, hullNaniteHeal: 0, reactorRegen: 0, burnDamage: 0, ionDrain: 0 }
   }
 
-  // Plasma Burn DoT (boosted if player has Plasma Catalyst burning the enemy)
   let burnDamage = 0
   if (hasStatus(ship, 'plasmaBurn')) {
     burnDamage = !isPlayer && playerUpgrades.includes('plasma_catalyst') ? 36 : 24
@@ -731,18 +786,16 @@ export function processEndOfTurn(
     return { ship, shieldRegen: 0, hullNaniteHeal: 0, reactorRegen: 0, burnDamage, ionDrain: 0 }
   }
 
-  // Self-Repairing Nanites upgrade
   let hullNaniteHeal = 0
   if (isPlayer && playerUpgrades.includes('nanite_repair') && ship.hull < ship.maxHull) {
     const beforeH = ship.hull
-    ship.hull = Math.min(ship.maxHull, ship.hull + 22)
+    ship.hull = Math.min(ship.maxHull, ship.hull + (ship.isFlagship ? 22 : 12))
     hullNaniteHeal = Math.round(ship.hull - beforeH)
   }
 
-  // Shield regeneration (affected by Shields stance, Shield Hardening, Mutara Nebula)
   let regenPct = ship.shieldRegenPercent
   if (hasStatus(ship, 'shieldHardening')) regenPct += 0.03
-  if (isPlayer && ship.stance === 'shields') regenPct += 0.06
+  if (isPlayer && ship.isFlagship && ship.stance === 'shields') regenPct += 0.06
   if (anomaly === 'mutara_nebula') regenPct *= 0.5
 
   const rawShieldRegen = Math.round(ship.maxShields * regenPct)
@@ -750,16 +803,14 @@ export function processEndOfTurn(
   ship.shields = Math.min(ship.maxShields, ship.shields + rawShieldRegen)
   const shieldRegen = Math.round(ship.shields - shieldsBefore)
 
-  // Ion Storm drains 18 Shields at end of turn
   let ionDrain = 0
   if (anomaly === 'ion_storm' && ship.shields > 0) {
     ionDrain = Math.min(ship.shields, 18)
     ship.shields -= ionDrain
   }
 
-  // Reactor Power Regeneration (Impulse Stance +10, Tachyon Rift +15, Breach -10, Surge +20)
   let regen = ship.reactorRegen
-  if (isPlayer && ship.stance === 'impulse') regen += 10
+  if (isPlayer && ship.isFlagship && ship.stance === 'impulse') regen += 10
   if (anomaly === 'tachyon_rift') regen += 15
   if (hasStatus(ship, 'subsystemBreach')) regen = Math.max(10, regen - 10)
   if (hasStatus(ship, 'reactorSurge')) regen += 20
@@ -767,7 +818,6 @@ export function processEndOfTurn(
   ship.reactor = Math.min(ship.maxReactor, ship.reactor + regen)
   const reactorRegen = Math.round(ship.reactor - reactorBefore)
 
-  // Tick down statuses
   ship.statuses = ship.statuses
     .map((s) => ({ ...s, turnsRemaining: s.turnsRemaining - 1 }))
     .filter((s) => s.turnsRemaining > 0)

@@ -6,8 +6,7 @@ interface BattleSummaryModalProps {
   stats: BattleStats
   career: CareerRecord
   upgrades: UpgradeId[]
-  player: ShipBattleState
-  enemy: ShipBattleState
+  flagship: ShipBattleState
   onPlayAgain: () => void
   onChangeShip: () => void
 }
@@ -16,8 +15,7 @@ export function BattleSummaryModal({
   stats,
   career,
   upgrades,
-  player,
-  enemy,
+  flagship,
   onPlayAgain,
   onChangeShip,
 }: BattleSummaryModalProps) {
@@ -57,12 +55,12 @@ export function BattleSummaryModal({
               isVictory ? 'text-cyan-300' : 'text-rose-400'
             }`}
           >
-            {isVictory ? 'VICTORY' : stats.mode === 'gauntlet' ? 'RUN ENDED' : 'DEFEAT'}
+            {isVictory ? 'FLEET VICTORY' : stats.mode === 'campaign' ? 'CAMPAIGN ENDED' : 'DEFEAT'}
           </h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-300">
             {isVictory
-              ? `${enemy.name} (${enemy.className}) neutralized in tactical combat.`
-              : `${player.name} fell in Sector ${stats.sector} against ${enemy.name}.`}
+              ? `${flagship.name}'s task force annihilated all hostile ships in the sector.`
+              : `${flagship.name} was lost in Sector ${stats.sector} after clearing ${stats.nodesCleared} star systems.`}
           </p>
 
           <div className="font-mono-tech mt-2 inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-950/50 px-3 py-1 text-[11px] font-bold text-amber-200">
@@ -73,11 +71,10 @@ export function BattleSummaryModal({
           </div>
         </div>
 
-        {/* Debrief Stats Grid */}
         <div className="mt-4 grid grid-cols-3 gap-2">
           <MetricCard
-            label={stats.mode === 'gauntlet' ? 'Sector Reached' : 'Turns Survived'}
-            value={stats.mode === 'gauntlet' ? `SEC ${stats.sector}` : String(stats.turns)}
+            label={stats.mode === 'campaign' ? 'Sector / Nodes' : 'Turns Survived'}
+            value={stats.mode === 'campaign' ? `S${stats.sector} • ${stats.nodesCleared}` : String(stats.turns)}
             accent="text-slate-100"
           />
           <MetricCard
@@ -107,7 +104,6 @@ export function BattleSummaryModal({
           />
         </div>
 
-        {/* Installed Upgrades Build Summary */}
         {upgrades.length > 0 && (
           <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/65 px-3 py-2">
             <div className="font-mono-tech mb-1 text-[9px] font-bold tracking-wider text-slate-400 uppercase">
@@ -127,7 +123,6 @@ export function BattleSummaryModal({
           </div>
         )}
 
-        {/* Actions */}
         <div className="mt-5 flex flex-col gap-2 sm:flex-row">
           <button
             id="btn-play-again"
@@ -136,7 +131,7 @@ export function BattleSummaryModal({
             className="font-display inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 px-4 py-2.5 text-xs sm:text-sm font-extrabold tracking-widest text-slate-950 hover:from-cyan-400 hover:to-sky-400 active:scale-[0.98] transition uppercase"
           >
             <RotateCcw className="h-4 w-4" />
-            {stats.mode === 'gauntlet' ? 'New Gauntlet Run' : 'Play Again'}
+            {stats.mode === 'campaign' ? 'New Campaign' : 'Rematch Fleet'}
           </button>
           <button
             id="btn-change-ship"
@@ -145,7 +140,7 @@ export function BattleSummaryModal({
             className="font-display inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider text-slate-200 hover:border-cyan-400/50 hover:text-cyan-200 active:scale-[0.98] transition uppercase"
           >
             <Ship className="h-4 w-4" />
-            Change Ship
+            Change Flagship
           </button>
         </div>
       </div>
