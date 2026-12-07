@@ -5,17 +5,13 @@ interface StarshipSvgProps {
   classId: ShipClassId
   facing: 'up-right' | 'down-left'
   className?: string
-  /** Hull health ratio 0..1 to render battle damage embers when low */
   hullRatio?: number
-  /** Show overcharged weapon emitter glow */
   overcharged?: boolean
-  /** Show structural integrity gold hull grid */
   reinforced?: boolean
-  /** Show Odyssey saucer separation visual state */
   saucerSeparated?: boolean
 }
 
-type Pt3 = [number, number, number] // [u (forward+), v (starboard+), z (up+)]
+type Pt3 = [number, number, number]
 type Pt2 = [number, number]
 
 function createProjector(facing: 'up-right' | 'down-left') {
@@ -101,17 +97,223 @@ export function StarshipSvg({
   const uid = useId().replace(/:/g, '')
   const isPlayerView = facing === 'up-right'
 
-  const geometry = useMemo(() => {
+  // ================= SPECIAL ALIEN & BOSS 2.5D ISOMETRIC RENDERERS =================
+  const alienRender = useMemo(() => {
     const proj = createProjector(facing)
 
-    // Helper to build a sleek 3D Federation warp nacelle with Bussard collector & glowing blue warp grille
+    if (classId === 'borg_cube') {
+      // Iconic 2.5D Isometric Borg Tactical Cube with glowing emerald conduits
+      const s = 54
+      const topFace = poly3D(proj, [
+        [s, -s, s],
+        [s, s, s],
+        [-s, s, s],
+        [-s, -s, s],
+      ])
+      const frontFace = poly3D(proj, [
+        [s, -s, s],
+        [s, s, s],
+        [s, s, -s],
+        [s, -s, -s],
+      ])
+      const sideSign = isPlayerView ? 1 : -1
+      const sideFace = poly3D(proj, [
+        [s, sideSign * s, s],
+        [-s, sideSign * s, s],
+        [-s, sideSign * s, -s],
+        [s, sideSign * s, -s],
+      ])
+
+      // Cybernetic conduit lines across all 3 visible faces
+      const gridLines: string[] = []
+      const steps = [-36, -18, 0, 18, 36]
+      for (const k of steps) {
+        gridLines.push(ptsToPath([proj(k, -s, s), proj(k, s, s)], false))
+        gridLines.push(ptsToPath([proj(-s, k, s), proj(s, k, s)], false))
+        gridLines.push(ptsToPath([proj(s, k, -s), proj(s, k, s)], false))
+        gridLines.push(ptsToPath([proj(s, -s, k), proj(s, s, k)], false))
+        gridLines.push(ptsToPath([proj(k, sideSign * s, -s), proj(k, sideSign * s, s)], false))
+        gridLines.push(ptsToPath([proj(-s, sideSign * s, k), proj(s, sideSign * s, k)], false))
+      }
+
+      const greenNodes: Pt2[] = [
+        proj(24, -18, s + 1),
+        proj(-18, 22, s + 1),
+        proj(0, 0, s + 1),
+        proj(s + 1, -22, 16),
+        proj(s + 1, 18, -14),
+        proj(s + 1, 0, 2),
+        proj(18, sideSign * (s + 1), 20),
+        proj(-22, sideSign * (s + 1), -12),
+      ]
+      return { kind: 'borg' as const, topFace, frontFace, sideFace, gridLines, greenNodes }
+    }
+
+    if (classId === 'klingon_bop') {
+      // Klingon B'rel Bird-of-Prey: Swept feathered green wings, armored neck, bulbous torpedo head
+      const bodyTop = poly3D(proj, [
+        [18, -16, 12],
+        [18, 16, 12],
+        [-44, 24, 15],
+        [-58, 0, 14],
+        [-44, -24, 15],
+      ])
+      const neck = poly3D(proj, [
+        [68, -6, 10],
+        [68, 6, 10],
+        [16, 10, 12],
+        [16, -10, 12],
+      ])
+      const head = ptsToPath(ellipse3D(proj, 78, 0, 16, 14, 10, 18))
+      const wingL = poly3D(proj, [
+        [6, -14, 12],
+        [-10, -86, -4],
+        [-38, -76, -2],
+        [-42, -18, 14],
+      ])
+      const wingR = poly3D(proj, [
+        [6, 14, 12],
+        [-10, 86, -4],
+        [-38, 76, -2],
+        [-42, 18, 14],
+      ])
+      const cannonL = proj(-10, -88, -4)
+      const cannonR = proj(-10, 88, -4)
+      const torpedoNose = proj(92, 0, 10)
+      const impulse = proj(-58, 0, 13)
+      return {
+        kind: 'klingon' as const,
+        bodyTop,
+        neck,
+        head,
+        wingL,
+        wingR,
+        cannonL,
+        cannonR,
+        torpedoNose,
+        impulse,
+      }
+    }
+
+    if (classId === 'romulan_warbird') {
+      // Romulan D'deridex Warbird: Iconic twin-hull emerald crescent with hollow core
+      const lowerHull = poly3D(proj, [
+        [82, 0, -4],
+        [24, 62, -6],
+        [-54, 72, -4],
+        [-72, 26, -4],
+        [-38, 0, -4],
+        [-72, -26, -4],
+        [-54, -72, -4],
+        [24, -62, -6],
+      ])
+      const upperHull = poly3D(proj, [
+        [86, 0, 18],
+        [26, 66, 20],
+        [-56, 76, 18],
+        [-74, 28, 16],
+        [-32, 0, 18],
+        [-74, -28, 16],
+        [-56, -76, 18],
+        [26, -66, 20],
+      ])
+      const hollowCut = poly3D(proj, [
+        [36, 0, 19],
+        [-4, 34, 19],
+        [-44, 26, 18],
+        [-24, 0, 18],
+        [-44, -26, 18],
+        [-4, -34, 19],
+      ])
+      const beakGlow = proj(88, 0, 11)
+      const coreGlow = proj(10, 0, 7)
+      const nacelleL = proj(-52, -74, 8)
+      const nacelleR = proj(-52, 74, 8)
+      return {
+        kind: 'romulan' as const,
+        lowerHull,
+        upperHull,
+        hollowCut,
+        beakGlow,
+        coreGlow,
+        nacelleL,
+        nacelleR,
+      }
+    }
+
+    if (classId === 'cardassian_galor') {
+      // Cardassian Galor Cruiser: Golden-ochre cobra hood & swept compressor nose
+      const hood = poly3D(proj, [
+        [84, 0, 10],
+        [54, 22, 12],
+        [22, 68, 10],
+        [-10, 56, 12],
+        [-22, 24, 14],
+        [-76, 14, 10],
+        [-84, 0, 10],
+        [-76, -14, 10],
+        [-22, -24, 14],
+        [-10, -56, 12],
+        [22, -68, 10],
+        [54, -22, 12],
+      ])
+      const ridge = poly3D(proj, [
+        [68, 0, 16],
+        [26, 26, 17],
+        [-16, 16, 18],
+        [-64, 7, 14],
+        [-64, -7, 14],
+        [-16, -16, 18],
+        [26, -26, 17],
+      ])
+      const emitterNose = proj(85, 0, 11)
+      const wingNodeL = proj(14, -56, 12)
+      const wingNodeR = proj(14, 56, 12)
+      return { kind: 'cardassian' as const, hood, ridge, emitterNose, wingNodeL, wingNodeR }
+    }
+
+    if (classId === 'dominion_bug') {
+      // Dominion Jem'Hadar Battleship: Armored gunmetal violet scarab warship
+      const hull = poly3D(proj, [
+        [88, 0, 12],
+        [52, 26, 14],
+        [10, 62, 10],
+        [-48, 56, 14],
+        [-72, 24, 12],
+        [-60, 0, 10],
+        [-72, -24, 12],
+        [-48, -56, 14],
+        [10, -62, 10],
+        [52, -26, 14],
+      ])
+      const spine = poly3D(proj, [
+        [72, 0, 18],
+        [18, 22, 20],
+        [-42, 18, 19],
+        [-58, 0, 16],
+        [-42, -18, 19],
+        [18, -22, 20],
+      ])
+      const noseEmitter = proj(88, 0, 12)
+      const wingPodL = proj(-36, -54, 14)
+      const wingPodR = proj(-36, 54, 14)
+      return { kind: 'dominion' as const, hull, spine, noseEmitter, wingPodL, wingPodR }
+    }
+
+    return null
+  }, [classId, facing, isPlayerView])
+
+  // ================= PLAYABLE FEDERATION STARSHIP GEOMETRY =================
+  const geometry = useMemo(() => {
+    if (alienRender) return null
+    const proj = createProjector(facing)
+
     const buildNacelle = (n: NacelleSpec, key: string) => {
       const hw = n.width * 0.5
       const hh = n.height * 0.5
       const uTip = n.uFront + 9
       const uTail = n.uBack - 5
 
-      // Main nacelle dorsal top surface
       const topPoly = poly3D(proj, [
         [n.uFront, n.v - hw, n.z + hh],
         [n.uFront, n.v + hw, n.z + hh],
@@ -120,7 +322,6 @@ export function StarshipSvg({
         [n.uBack, n.v - hw * 0.85, n.z + hh * 0.9],
       ])
 
-      // Visible side face (starboard side for player rear-3/4, port side for enemy front-3/4)
       const sideSign = isPlayerView ? 1 : -1
       const sideV = n.v + sideSign * hw
       const sidePoly = poly3D(proj, [
@@ -131,7 +332,6 @@ export function StarshipSvg({
         [n.uFront, sideV, n.z - hh],
       ])
 
-      // Glowing blue warp plasma grille strip along nacelle flank
       const grilleStart = n.uFront - 12
       const grilleEnd = n.uBack + 9
       const grillePoly = poly3D(proj, [
@@ -141,7 +341,6 @@ export function StarshipSvg({
         [grilleStart, sideV + sideSign * 0.5, n.z - hh * 0.45],
       ])
 
-      // Dorsal plasma vent strip on top of nacelle
       const topVent = poly3D(proj, [
         [grilleStart, n.v - hw * 0.25, n.z + hh + 0.5],
         [grilleStart, n.v + hw * 0.25, n.z + hh + 0.5],
@@ -149,7 +348,6 @@ export function StarshipSvg({
         [grilleEnd, n.v - hw * 0.2, n.z + hh * 0.95],
       ])
 
-      // Glowing Bussard collector dome at nacelle nose
       const bussardCenter = proj(uTip - 4, n.v, n.z)
       const bussardCap = poly3D(proj, [
         [n.uFront + 1, n.v - hw * 0.92, n.z + hh * 0.88],
@@ -160,7 +358,6 @@ export function StarshipSvg({
         [n.uFront + 1, n.v - hw * 0.92, n.z - hh * 0.75],
       ])
 
-      // Aft plasma exhaust glow point
       const exhaustPt = proj(uTail - 2, n.v, n.z)
 
       return {
@@ -176,7 +373,6 @@ export function StarshipSvg({
       }
     }
 
-    // Helper for a 3D saucer disc (bottom hull rim + top lit deck + bridge dome + phaser arc)
     const buildSaucer = (
       u0: number,
       ru: number,
@@ -189,7 +385,6 @@ export function StarshipSvg({
       let botPts: Pt2[]
 
       if (style === 'arrowhead') {
-        // Sleek Intrepid/Defiant pointed nose saucer
         const shape = (zz: number) =>
           [
             [u0 + ru * 1.15, 0, zz],
@@ -205,7 +400,6 @@ export function StarshipSvg({
         topPts = shape(z)
         botPts = shape(z - thickness)
       } else if (style === 'wedge') {
-        // Sharp angular Prometheus multi-vector assault hull
         const shape = (zz: number) =>
           [
             [u0 + ru * 1.25, 0, zz],
@@ -243,7 +437,6 @@ export function StarshipSvg({
       }
     }
 
-    // Helper for engineering secondary hull + neck + deflector dish
     const buildEngineering = (
       uFront: number,
       uBack: number,
@@ -285,9 +478,7 @@ export function StarshipSvg({
         [u1 - thick * 0.5, v1, z1 - 2],
       ])
 
-    // Class-specific hull geometry
     if (classId === 'defiant') {
-      // Compact armored arrowhead warship with integrated hull nacelles & nose pulse cannons
       const saucer = buildSaucer(16, 62, 54, 10, 9, 'arrowhead')
       const nacelles = [
         buildNacelle({ uFront: 24, uBack: -46, v: -46, z: 7, width: 15, height: 11, bussardTone: 'cyan' }, 'port'),
@@ -309,7 +500,6 @@ export function StarshipSvg({
     }
 
     if (classId === 'odyssey') {
-      // Massive dreadnought: broad dual-deck saucer, split chevron neck, twin heavy sweeping nacelles
       const uShift = saucerSeparated ? 14 : 0
       const saucer = buildSaucer(46 + uShift, 58, 56, 20, 8, 'oval')
       const engineering = buildEngineering(16, -68, 22, 5, -9)
@@ -325,7 +515,6 @@ export function StarshipSvg({
     }
 
     if (classId === 'intrepid') {
-      // Sleek science teardrop saucer + compact engineering hull + angled variable-geometry stub nacelles
       const saucer = buildSaucer(38, 58, 44, 15, 7, 'arrowhead')
       const engineering = buildEngineering(6, -54, 16, 5, -6)
       const nacelles = [
@@ -340,13 +529,11 @@ export function StarshipSvg({
     }
 
     if (classId === 'akira') {
-      // Catamaran twin-boom strike carrier with circular saucer, dorsal torpedo rollbar & underslung nacelles
       const saucer = buildSaucer(34, 48, 48, 16, 7, 'circle')
       const nacelles = [
         buildNacelle({ uFront: -4, uBack: -82, v: -50, z: -2, width: 13, height: 10, bussardTone: 'ruby' }, 'port'),
         buildNacelle({ uFront: -4, uBack: -82, v: 50, z: -2, width: 13, height: 10, bussardTone: 'ruby' }, 'stbd'),
       ]
-      // Catamaran twin booms + dorsal rollbar weapons pod
       const boomL = poly3D(proj, [
         [8, -32, 13],
         [-58, -44, 13],
@@ -382,7 +569,6 @@ export function StarshipSvg({
     }
 
     if (classId === 'prometheus') {
-      // Angular multi-vector stealth wedge with 4 quad warp nacelles (upper & lower pairs)
       const saucer = buildSaucer(32, 62, 44, 15, 8, 'wedge')
       const engineering = buildEngineering(10, -56, 18, 6, -5)
       const nacelles = [
@@ -400,7 +586,7 @@ export function StarshipSvg({
       return { saucer, engineering, nacelles, pylons, extras: {} }
     }
 
-    // Default: Sovereign-Class Heavy Cruiser (iconic elongated oval saucer + sculpted neck + swept nacelles)
+    // Default: Sovereign
     const saucer = buildSaucer(44, 54, 48, 17, 7, 'oval')
     const engineering = buildEngineering(14, -62, 18, 4, -8)
     const nacelles = [
@@ -412,10 +598,143 @@ export function StarshipSvg({
       buildPylon(-26, 13, 1, -48, 46, 20, 12),
     ]
     return { saucer, engineering, nacelles, pylons, extras: {} }
-  }, [classId, facing, isPlayerView, saucerSeparated])
+  }, [alienRender, classId, facing, isPlayerView, saucerSeparated])
 
-  // Split nacelles into far-side vs near-side for clean 2.5D painter's order
-  // In up-right (player), starboard (+v) is closer; in down-left (enemy), port (-v) is closer.
+  // Render Alien / Boss Warship SVG
+  if (alienRender) {
+    return (
+      <svg
+        viewBox="0 0 340 240"
+        className={`h-full w-full overflow-visible drop-shadow-[0_14px_24px_rgba(0,0,0,0.8)] ${className}`}
+        role="img"
+        aria-label={`${classId} hostile warship`}
+      >
+        <defs>
+          <filter id={`glow-alien-${uid}`} x="-45%" y="-45%" width="190%" height="190%">
+            <feGaussianBlur stdDeviation="3.2" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <linearGradient id={`klingon-hull-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#65a30d" />
+            <stop offset="55%" stopColor="#3f6212" />
+            <stop offset="100%" stopColor="#1a2e05" />
+          </linearGradient>
+          <linearGradient id={`romulan-hull-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#34d399" />
+            <stop offset="50%" stopColor="#047857" />
+            <stop offset="100%" stopColor="#064e3b" />
+          </linearGradient>
+          <linearGradient id={`cardassian-hull-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#f59e0b" />
+            <stop offset="55%" stopColor="#b45309" />
+            <stop offset="100%" stopColor="#451a03" />
+          </linearGradient>
+          <linearGradient id={`dominion-hull-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#94a3b8" />
+            <stop offset="55%" stopColor="#475569" />
+            <stop offset="100%" stopColor="#1e1b4b" />
+          </linearGradient>
+        </defs>
+
+        <ellipse
+          cx="170"
+          cy="158"
+          rx="86"
+          ry="34"
+          transform="rotate(-14 170 158)"
+          fill="rgba(2, 6, 23, 0.5)"
+        />
+
+        {alienRender.kind === 'borg' && (
+          <g>
+            <path d={alienRender.sideFace} fill="#0f172a" stroke="#22c55e" strokeWidth="1.2" />
+            <path d={alienRender.frontFace} fill="#1e293b" stroke="#4ade80" strokeWidth="1.3" />
+            <path d={alienRender.topFace} fill="#334155" stroke="#86efac" strokeWidth="1.4" />
+            {alienRender.gridLines.map((d, idx) => (
+              <path
+                key={idx}
+                d={d}
+                fill="none"
+                stroke="#22c55e"
+                strokeWidth="0.9"
+                strokeOpacity={idx % 2 === 0 ? 0.55 : 0.3}
+              />
+            ))}
+            {alienRender.greenNodes.map((pt, idx) => (
+              <circle
+                key={idx}
+                cx={pt[0]}
+                cy={pt[1]}
+                r={idx % 3 === 0 ? 5.2 : 3.2}
+                fill="#4ade80"
+                filter={`url(#glow-alien-${uid})`}
+                className="animate-nacelle"
+              />
+            ))}
+          </g>
+        )}
+
+        {alienRender.kind === 'klingon' && (
+          <g>
+            <path d={alienRender.wingL} fill={`url(#klingon-hull-${uid})`} stroke="#a3e635" strokeWidth="0.9" />
+            <path d={alienRender.wingR} fill={`url(#klingon-hull-${uid})`} stroke="#a3e635" strokeWidth="0.9" />
+            <path d={alienRender.bodyTop} fill="#365314" stroke="#84cc16" strokeWidth="1" />
+            <path d={alienRender.neck} fill="#4d7c0f" stroke="#a3e635" strokeWidth="0.9" />
+            <path d={alienRender.head} fill={`url(#klingon-hull-${uid})`} stroke="#bef264" strokeWidth="1" />
+            <circle cx={alienRender.cannonL[0]} cy={alienRender.cannonL[1]} r="4.5" fill="#4ade80" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+            <circle cx={alienRender.cannonR[0]} cy={alienRender.cannonR[1]} r="4.5" fill="#4ade80" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+            <circle cx={alienRender.torpedoNose[0]} cy={alienRender.torpedoNose[1]} r={overcharged ? 6 : 4.2} fill="#ef4444" filter={`url(#glow-alien-${uid})`} />
+            <circle cx={alienRender.impulse[0]} cy={alienRender.impulse[1]} r="4.2" fill="#f97316" filter={`url(#glow-alien-${uid})`} />
+          </g>
+        )}
+
+        {alienRender.kind === 'romulan' && (
+          <g>
+            <path d={alienRender.lowerHull} fill="#064e3b" stroke="#10b981" strokeWidth="1" />
+            <path d={alienRender.upperHull} fill={`url(#romulan-hull-${uid})`} stroke="#6ee7b7" strokeWidth="1.1" />
+            <path d={alienRender.hollowCut} fill="#020617" fillOpacity="0.72" stroke="#10b981" strokeWidth="0.8" />
+            <circle cx={alienRender.beakGlow[0]} cy={alienRender.beakGlow[1]} r={overcharged ? 7.5 : 5} fill="#4ade80" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+            <circle cx={alienRender.coreGlow[0]} cy={alienRender.coreGlow[1]} r="5.5" fill="#22d3ee" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+            <circle cx={alienRender.nacelleL[0]} cy={alienRender.nacelleL[1]} r="4.5" fill="#34d399" filter={`url(#glow-alien-${uid})`} />
+            <circle cx={alienRender.nacelleR[0]} cy={alienRender.nacelleR[1]} r="4.5" fill="#34d399" filter={`url(#glow-alien-${uid})`} />
+          </g>
+        )}
+
+        {alienRender.kind === 'cardassian' && (
+          <g>
+            <path d={alienRender.hood} fill={`url(#cardassian-hull-${uid})`} stroke="#fcd34d" strokeWidth="1" />
+            <path d={alienRender.ridge} fill="#92400e" stroke="#fde68a" strokeWidth="0.9" />
+            <circle cx={alienRender.emitterNose[0]} cy={alienRender.emitterNose[1]} r={overcharged ? 7.5 : 5.2} fill="#fde047" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+            <circle cx={alienRender.wingNodeL[0]} cy={alienRender.wingNodeL[1]} r="3.8" fill="#fb923c" filter={`url(#glow-alien-${uid})`} />
+            <circle cx={alienRender.wingNodeR[0]} cy={alienRender.wingNodeR[1]} r="3.8" fill="#fb923c" filter={`url(#glow-alien-${uid})`} />
+          </g>
+        )}
+
+        {alienRender.kind === 'dominion' && (
+          <g>
+            <path d={alienRender.hull} fill={`url(#dominion-hull-${uid})`} stroke="#a5b4fc" strokeWidth="1" />
+            <path d={alienRender.spine} fill="#312e81" stroke="#c7d2fe" strokeWidth="0.9" />
+            <circle cx={alienRender.noseEmitter[0]} cy={alienRender.noseEmitter[1]} r={overcharged ? 7.5 : 5.5} fill="#818cf8" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+            <circle cx={alienRender.wingPodL[0]} cy={alienRender.wingPodL[1]} r="4.8" fill="#a78bfa" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+            <circle cx={alienRender.wingPodR[0]} cy={alienRender.wingPodR[1]} r="4.8" fill="#a78bfa" filter={`url(#glow-alien-${uid})`} className="animate-nacelle" />
+          </g>
+        )}
+
+        {hullRatio > 0 && hullRatio < 0.35 && (
+          <g className="animate-pulse">
+            <circle cx="176" cy="116" r="6" fill="#ef4444" opacity="0.9" filter={`url(#glow-alien-${uid})`} />
+            <circle cx="154" cy="128" r="4" fill="#fbbf24" opacity="0.95" filter={`url(#glow-alien-${uid})`} />
+          </g>
+        )}
+      </svg>
+    )
+  }
+
+  if (!geometry) return null
+
   const farNacelles = geometry.nacelles.filter((n) =>
     isPlayerView ? n.key.startsWith('port') : n.key.startsWith('stbd')
   )
@@ -427,7 +746,6 @@ export function StarshipSvg({
     <g key={n.key}>
       <path d={n.sidePoly} fill={`url(#hull-dark-${uid})`} stroke="#334155" strokeWidth="0.8" />
       <path d={n.topPoly} fill={`url(#hull-light-${uid})`} stroke="#94a3b8" strokeWidth="0.7" />
-      {/* Glowing blue warp plasma grille */}
       <path
         d={n.grillePoly}
         fill={`url(#warp-glow-${uid})`}
@@ -435,7 +753,6 @@ export function StarshipSvg({
         className="animate-nacelle"
       />
       <path d={n.topVent} fill="#38bdf8" opacity="0.65" className="animate-nacelle" />
-      {/* Bussard collector dome */}
       <path
         d={n.bussardCap}
         fill={n.bussardTone === 'ruby' ? `url(#bussard-ruby-${uid})` : `url(#bussard-cyan-${uid})`}
@@ -448,7 +765,6 @@ export function StarshipSvg({
         fill={n.bussardTone === 'ruby' ? '#fca5a5' : '#bae6fd'}
         opacity="0.85"
       />
-      {/* Aft warp thruster glow */}
       {isPlayerView && (
         <circle
           cx={n.exhaustPt[0]}
@@ -465,16 +781,13 @@ export function StarshipSvg({
 
   const renderSaucerGroup = () => (
     <g>
-      {/* Saucer underside rim thickness */}
       <path d={geometry.saucer.botPath} fill={`url(#hull-dark-${uid})`} stroke="#1e293b" strokeWidth="1" />
-      {/* Primary lit dorsal saucer deck */}
       <path
         d={geometry.saucer.topPath}
         fill={`url(#hull-light-${uid})`}
         stroke={reinforced ? '#fbbf24' : '#cbd5e1'}
         strokeWidth={reinforced ? '1.6' : '0.9'}
       />
-      {/* Hull concentric deck ring */}
       <path
         d={geometry.saucer.innerRingPath}
         fill="none"
@@ -482,7 +795,6 @@ export function StarshipSvg({
         strokeWidth="0.85"
         strokeOpacity="0.65"
       />
-      {/* Structural Integrity golden hull reinforcement shimmer */}
       {reinforced && (
         <path
           d={geometry.saucer.topPath}
@@ -494,7 +806,6 @@ export function StarshipSvg({
           filter={`url(#glow-amber-${uid})`}
         />
       )}
-      {/* Phaser strip along saucer rim */}
       <path
         d={geometry.saucer.phaserPath}
         fill="none"
@@ -503,7 +814,6 @@ export function StarshipSvg({
         strokeLinecap="round"
         filter={overcharged ? `url(#glow-amber-${uid})` : undefined}
       />
-      {/* Dorsal bridge module */}
       <path
         d={geometry.saucer.bridgeRingPath}
         fill={`url(#hull-mid-${uid})`}
@@ -517,7 +827,6 @@ export function StarshipSvg({
         fill="#e0f2fe"
         opacity="0.92"
       />
-      {/* Glowing impulse engine exhausts */}
       <circle
         cx={geometry.saucer.impulseL[0]}
         cy={geometry.saucer.impulseL[1]}
@@ -545,7 +854,6 @@ export function StarshipSvg({
         <path d={eng.flank} fill={`url(#hull-dark-${uid})`} stroke="#334155" strokeWidth="0.85" />
         <path d={eng.top} fill={`url(#hull-mid-${uid})`} stroke="#94a3b8" strokeWidth="0.8" />
         <path d={eng.neck} fill={`url(#hull-mid-${uid})`} stroke="#64748b" strokeWidth="0.8" />
-        {/* Main Navigational Deflector Dish (bright cyan/amber glow facing forward) */}
         <ellipse
           cx={eng.deflectorPt[0]}
           cy={eng.deflectorPt[1]}
@@ -556,15 +864,8 @@ export function StarshipSvg({
           opacity={isPlayerView ? 0.55 : 0.96}
           className="animate-nacelle"
         />
-        {/* Aft shuttlebay glow on player view */}
         {isPlayerView && (
-          <circle
-            cx={eng.aftShuttlePt[0]}
-            cy={eng.aftShuttlePt[1]}
-            r="3"
-            fill="#fbbf24"
-            opacity="0.8"
-          />
+          <circle cx={eng.aftShuttlePt[0]} cy={eng.aftShuttlePt[1]} r="3" fill="#fbbf24" opacity="0.8" />
         )}
       </g>
     )
@@ -635,7 +936,6 @@ export function StarshipSvg({
         </filter>
       </defs>
 
-      {/* Soft grounded isometric shadow halo on the tactical plane */}
       <ellipse
         cx="170"
         cy="152"
@@ -645,23 +945,14 @@ export function StarshipSvg({
         fill="rgba(2, 6, 23, 0.45)"
       />
 
-      {/* Far-side nacelles */}
       {farNacelles.map(renderNacelle)}
 
-      {/* Pylons */}
       <g>
         {geometry.pylons.map((d, idx) => (
-          <path
-            key={idx}
-            d={d}
-            fill={`url(#hull-mid-${uid})`}
-            stroke="#475569"
-            strokeWidth="0.8"
-          />
+          <path key={idx} d={d} fill={`url(#hull-mid-${uid})`} stroke="#475569" strokeWidth="0.8" />
         ))}
       </g>
 
-      {/* Akira catamaran booms */}
       {geometry.extras.boomL && (
         <g>
           <path d={geometry.extras.boomL} fill={`url(#hull-mid-${uid})`} stroke="#64748b" strokeWidth="0.8" />
@@ -669,7 +960,6 @@ export function StarshipSvg({
         </g>
       )}
 
-      {/* Painter's order between saucer and engineering hull depends on front vs rear 3/4 view */}
       {isPlayerView ? (
         <>
           {renderSaucerGroup()}
@@ -682,15 +972,9 @@ export function StarshipSvg({
         </>
       )}
 
-      {/* Akira dorsal rollbar weapons pod sits high above the booms */}
       {geometry.extras.rollbar && (
         <g>
-          <path
-            d={geometry.extras.rollbar}
-            fill={`url(#hull-light-${uid})`}
-            stroke="#94a3b8"
-            strokeWidth="0.9"
-          />
+          <path d={geometry.extras.rollbar} fill={`url(#hull-light-${uid})`} stroke="#94a3b8" strokeWidth="0.9" />
           {geometry.extras.podCenter && (
             <circle
               cx={geometry.extras.podCenter[0]}
@@ -704,7 +988,6 @@ export function StarshipSvg({
         </g>
       )}
 
-      {/* Defiant forward pulse cannon barrels & nose deflector */}
       {geometry.extras.noseCannonL && geometry.extras.noseCannonR && (
         <g>
           <circle
@@ -733,10 +1016,8 @@ export function StarshipSvg({
         </g>
       )}
 
-      {/* Near-side nacelles rendered cleanly in foreground */}
       {nearNacelles.map(renderNacelle)}
 
-      {/* Critical hull damage fire / sparks when Hull < 35% */}
       {hullRatio > 0 && hullRatio < 0.35 && (
         <g className="animate-pulse">
           <circle

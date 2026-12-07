@@ -76,69 +76,173 @@ class SoundEngine {
     osc.stop(now + 0.065)
   }
 
-  /** High frequency harmonic sweep for phaser beams & energy weapons */
+  /** Crisp tactical power-routing shift sound */
+  public playPowerShift(stance: 'weapons' | 'shields' | 'impulse'): void {
+    const pitch = stance === 'weapons' ? 520 : stance === 'shields' ? 740 : 960
+    this.playUiClick(pitch)
+  }
+
+  /** Heroic rising warp chord when firing a Captain's Overdrive Ultimate */
+  public playUltimate(): void {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain) return
+    const now = ctx.currentTime
+
+    const chord = [261.63, 392.0, 523.25, 659.25, 783.99]
+    chord.forEach((f, idx) => {
+      const t = now + idx * 0.055
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = idx % 2 === 0 ? 'sawtooth' : 'triangle'
+      osc.frequency.setValueAtTime(f * 0.85, t)
+      osc.frequency.exponentialRampToValueAtTime(f, t + 0.14)
+
+      const lp = ctx.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.setValueAtTime(2400, t)
+
+      gain.gain.setValueAtTime(0.001, t)
+      gain.gain.linearRampToValueAtTime(0.15, t + 0.04)
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55)
+
+      osc.connect(lp)
+      lp.connect(gain)
+      gain.connect(this.masterGain!)
+      osc.start(t)
+      osc.stop(t + 0.58)
+    })
+  }
+
+  /** Dramatic resonant collapse when triggering a SHIELD BREAK */
+  public playShieldBreak(): void {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain) return
+    const now = ctx.currentTime
+
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(1180, now)
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.44)
+
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.setValueAtTime(1400, now)
+    bp.frequency.exponentialRampToValueAtTime(220, now + 0.44)
+    bp.Q.value = 2.6
+
+    gain.gain.setValueAtTime(0.001, now)
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46)
+
+    osc.connect(bp)
+    bp.connect(gain)
+    gain.connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + 0.48)
+  }
+
+  /** Upgrade selection chime */
+  public playUpgradeInstall(): void {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain) return
+    const now = ctx.currentTime
+    const notes = [523.25, 659.25, 783.99, 1046.5]
+    notes.forEach((f, i) => {
+      const t = now + i * 0.065
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(f, t)
+      gain.gain.setValueAtTime(0.001, t)
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.015)
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25)
+      osc.connect(gain)
+      gain.connect(this.masterGain!)
+      osc.start(t)
+      osc.stop(t + 0.27)
+    })
+  }
+
+  /** High frequency harmonic sweep for phaser beams, disruptors & Borg beams */
   public playPhaser(vfx: AttackVfxType): void {
     const ctx = this.ensureContext()
     if (!ctx || !this.masterGain) return
     const now = ctx.currentTime
 
-    if (vfx === 'pulse_phaser') {
-      // Rapid 4-bolt pulse cannon burst
+    if (vfx === 'pulse_phaser' || vfx === 'disruptor_bolts') {
+      const baseFreq = vfx === 'disruptor_bolts' ? 980 : 1420
       for (let i = 0; i < 4; i++) {
         const t = now + i * 0.095
-        this.triggerPulseBolt(ctx, t, 1420 - i * 40, 0.08)
+        this.triggerPulseBolt(ctx, t, baseFreq - i * 45, 0.085)
       }
       return
     }
 
-    if (vfx === 'fighter_strike') {
-      // Fighter swoop + mini phaser bursts
+    if (vfx === 'borg_cutting_beam' || vfx === 'borg_assimilation') {
+      // Menacing low cybernetic green harmonic drone
+      this.triggerContinuousPhaser(ctx, now, 0.72, 420, 310, 0.28)
+      this.triggerContinuousPhaser(ctx, now + 0.04, 0.66, 845, 625, 0.16)
+      return
+    }
+
+    if (vfx === 'fighter_strike' || vfx === 'ult_wing_scramble') {
       const swoop = ctx.createOscillator()
       const swoopGain = ctx.createGain()
       swoop.type = 'sawtooth'
       const filter = ctx.createBiquadFilter()
       filter.type = 'bandpass'
       filter.frequency.setValueAtTime(240, now)
-      filter.frequency.exponentialRampToValueAtTime(980, now + 0.35)
-      filter.frequency.exponentialRampToValueAtTime(180, now + 0.72)
+      filter.frequency.exponentialRampToValueAtTime(1060, now + 0.35)
+      filter.frequency.exponentialRampToValueAtTime(180, now + 0.75)
 
       swoop.frequency.setValueAtTime(160, now)
-      swoop.frequency.exponentialRampToValueAtTime(420, now + 0.35)
-      swoop.frequency.exponentialRampToValueAtTime(120, now + 0.72)
+      swoop.frequency.exponentialRampToValueAtTime(440, now + 0.35)
+      swoop.frequency.exponentialRampToValueAtTime(120, now + 0.75)
 
       swoopGain.gain.setValueAtTime(0.001, now)
       swoopGain.gain.linearRampToValueAtTime(0.18, now + 0.25)
-      swoopGain.gain.exponentialRampToValueAtTime(0.001, now + 0.75)
+      swoopGain.gain.exponentialRampToValueAtTime(0.001, now + 0.78)
 
       swoop.connect(filter)
       filter.connect(swoopGain)
       swoopGain.connect(this.masterGain)
       swoop.start(now)
-      swoop.stop(now + 0.76)
+      swoop.stop(now + 0.8)
 
       for (let i = 0; i < 5; i++) {
-        this.triggerPulseBolt(ctx, now + 0.22 + i * 0.075, 1680 + (i % 2) * 160, 0.06)
+        this.triggerPulseBolt(ctx, now + 0.2 + i * 0.075, 1680 + (i % 2) * 180, 0.06)
       }
       return
     }
 
-    if (vfx === 'multi_vector_assault') {
-      // Tri-vector phaser chord + torpedo punch
-      this.triggerContinuousPhaser(ctx, now, 0.58, 1250, 960, 0.24)
-      this.triggerContinuousPhaser(ctx, now + 0.07, 0.52, 1520, 1180, 0.16)
-      this.playTorpedoLaunch('quantum_torpedo', 0.24)
+    if (vfx === 'multi_vector_assault' || vfx === 'ult_trivector_warp') {
+      this.triggerContinuousPhaser(ctx, now, 0.62, 1250, 960, 0.24)
+      this.triggerContinuousPhaser(ctx, now + 0.07, 0.56, 1520, 1180, 0.16)
+      this.playTorpedoLaunch('quantum_torpedo', 0.22)
       return
     }
 
-    if (vfx === 'tachyon_drain') {
-      // Spiraling resonant harmonic sweep
-      this.triggerContinuousPhaser(ctx, now, 0.72, 680, 1740, 0.24)
+    if (vfx === 'tachyon_drain' || vfx === 'ult_temporal_rift') {
+      this.triggerContinuousPhaser(ctx, now, 0.76, 680, 1840, 0.25)
       return
     }
 
-    const baseStart = vfx === 'wide_phaser' ? 920 : vfx === 'precision_lance' ? 1680 : 1280
-    const baseEnd = vfx === 'wide_phaser' ? 680 : vfx === 'precision_lance' ? 1240 : 940
-    const dur = vfx === 'wide_phaser' ? 0.72 : 0.6
+    const baseStart =
+      vfx === 'wide_phaser' || vfx === 'spiral_disruptor'
+        ? 900
+        : vfx === 'polaron_beam'
+          ? 1120
+          : vfx === 'precision_lance' || vfx === 'ult_picard_maneuver'
+            ? 1680
+            : 1280
+    const baseEnd =
+      vfx === 'wide_phaser' || vfx === 'spiral_disruptor'
+        ? 640
+        : vfx === 'precision_lance'
+          ? 1240
+          : 920
+    const dur = vfx === 'wide_phaser' || vfx === 'ult_picard_maneuver' ? 0.72 : 0.6
     this.triggerContinuousPhaser(ctx, now, dur, baseStart, baseEnd, 0.26)
   }
 
@@ -198,7 +302,6 @@ class SoundEngine {
     osc2.frequency.setValueAtTime(startFreq * 1.502, startTime)
     osc2.frequency.exponentialRampToValueAtTime(endFreq * 1.498, startTime + duration)
 
-    // Subtle phaser harmonic shimmer via LFO
     lfo.frequency.value = 34
     lfoGain.gain.value = 42
     lfo.connect(lfoGain)
@@ -234,42 +337,46 @@ class SoundEngine {
     const now = ctx.currentTime + delaySec
 
     const count =
-      vfx === 'micro_torpedo_swarm'
-        ? 5
-        : vfx === 'quantum_torpedo'
+      vfx === 'micro_torpedo_swarm' || vfx === 'ult_wing_scramble'
+        ? 6
+        : vfx === 'quantum_torpedo' || vfx === 'ult_alpha_overload'
           ? 3
-          : vfx === 'photon_torpedo'
+          : vfx === 'photon_torpedo' || vfx === 'ult_omega_barrage'
             ? 2
             : 1
 
-    const spacing = vfx === 'micro_torpedo_swarm' ? 0.065 : 0.11
+    const spacing = vfx === 'micro_torpedo_swarm' || vfx === 'ult_wing_scramble' ? 0.06 : 0.11
 
     for (let i = 0; i < count; i++) {
       const t = now + i * spacing
 
-      // Bass thump oscillator
       const bass = ctx.createOscillator()
       const bassGain = ctx.createGain()
       bass.type = 'sine'
       const startPitch =
-        vfx === 'tricobalt_torpedo'
+        vfx === 'tricobalt_torpedo' || vfx === 'ult_omega_barrage'
           ? 140
-          : vfx === 'quantum_torpedo' || vfx === 'transphasic_torpedo'
+          : vfx === 'quantum_torpedo' || vfx === 'transphasic_torpedo' || vfx === 'ult_alpha_overload'
             ? 230
             : 185
       bass.frequency.setValueAtTime(startPitch, t)
-      bass.frequency.exponentialRampToValueAtTime(36, t + (vfx === 'tricobalt_torpedo' ? 0.42 : 0.24))
+      bass.frequency.exponentialRampToValueAtTime(
+        36,
+        t + (vfx === 'tricobalt_torpedo' ? 0.42 : 0.24)
+      )
 
       bassGain.gain.setValueAtTime(0.001, t)
-      bassGain.gain.linearRampToValueAtTime(count > 2 ? 0.24 : 0.38, t + 0.015)
-      bassGain.gain.exponentialRampToValueAtTime(0.001, t + (vfx === 'tricobalt_torpedo' ? 0.44 : 0.26))
+      bassGain.gain.linearRampToValueAtTime(count > 2 ? 0.22 : 0.36, t + 0.015)
+      bassGain.gain.exponentialRampToValueAtTime(
+        0.001,
+        t + (vfx === 'tricobalt_torpedo' ? 0.44 : 0.26)
+      )
 
       bass.connect(bassGain)
       bassGain.connect(this.masterGain)
       bass.start(t)
       bass.stop(t + 0.46)
 
-      // White noise launch burst
       const noise = ctx.createBufferSource()
       noise.buffer = this.getNoiseBuffer(ctx)
       const filter = ctx.createBiquadFilter()
@@ -283,7 +390,7 @@ class SoundEngine {
 
       const nGain = ctx.createGain()
       nGain.gain.setValueAtTime(0.001, t)
-      nGain.gain.linearRampToValueAtTime(count > 2 ? 0.16 : 0.26, t + 0.012)
+      nGain.gain.linearRampToValueAtTime(count > 2 ? 0.15 : 0.24, t + 0.012)
       nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.24)
 
       noise.connect(filter)
@@ -300,7 +407,6 @@ class SoundEngine {
     if (!ctx || !this.masterGain) return
     const now = ctx.currentTime
 
-    // Harmonic crackle tone
     const carrier = ctx.createOscillator()
     const mod = ctx.createOscillator()
     const modGain = ctx.createGain()
@@ -317,7 +423,7 @@ class SoundEngine {
     modGain.connect(carrier.frequency)
 
     gain.gain.setValueAtTime(0.001, now)
-    gain.gain.linearRampToValueAtTime(0.26, now + 0.014)
+    gain.gain.linearRampToValueAtTime(0.25, now + 0.014)
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
 
     carrier.connect(gain)
@@ -327,7 +433,6 @@ class SoundEngine {
     carrier.stop(now + 0.38)
     mod.stop(now + 0.38)
 
-    // High-frequency electric crackle noise
     const noise = ctx.createBufferSource()
     noise.buffer = this.getNoiseBuffer(ctx)
     const hp = ctx.createBiquadFilter()
@@ -337,7 +442,7 @@ class SoundEngine {
 
     const nGain = ctx.createGain()
     nGain.gain.setValueAtTime(0.001, now)
-    nGain.gain.linearRampToValueAtTime(0.22, now + 0.01)
+    nGain.gain.linearRampToValueAtTime(0.2, now + 0.01)
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22)
 
     noise.connect(hp)
@@ -347,7 +452,6 @@ class SoundEngine {
     noise.stop(now + 0.24)
   }
 
-  /** Hull impact & heavy detonation */
   public playHullImpact(isCrit = false, isHeavy = false): void {
     const ctx = this.ensureContext()
     if (!ctx || !this.masterGain) return
@@ -361,7 +465,7 @@ class SoundEngine {
     sub.frequency.exponentialRampToValueAtTime(28, now + dur)
 
     subGain.gain.setValueAtTime(0.001, now)
-    subGain.gain.linearRampToValueAtTime(isCrit ? 0.48 : 0.32, now + 0.012)
+    subGain.gain.linearRampToValueAtTime(isCrit ? 0.46 : 0.3, now + 0.012)
     subGain.gain.exponentialRampToValueAtTime(0.001, now + dur)
 
     sub.connect(subGain)
@@ -378,7 +482,7 @@ class SoundEngine {
 
     const nGain = ctx.createGain()
     nGain.gain.setValueAtTime(0.001, now)
-    nGain.gain.linearRampToValueAtTime(isCrit ? 0.38 : 0.26, now + 0.015)
+    nGain.gain.linearRampToValueAtTime(isCrit ? 0.36 : 0.25, now + 0.015)
     nGain.gain.exponentialRampToValueAtTime(0.001, now + dur)
 
     noise.connect(lp)
@@ -388,14 +492,12 @@ class SoundEngine {
     noise.stop(now + dur + 0.02)
   }
 
-  /** Buff / tactical activation chime */
   public playBuff(vfx: AttackVfxType): void {
     const ctx = this.ensureContext()
     if (!ctx || !this.masterGain) return
     const now = ctx.currentTime
 
     if (vfx === 'cloak_roll') {
-      // Star Trek-style phase cloak shimmer
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
       osc.type = 'sine'

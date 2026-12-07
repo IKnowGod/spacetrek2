@@ -66,7 +66,6 @@ export function CombatEffectsCanvas({
     getCenterRef.current = getShipCenter
   }, [getShipCenter])
 
-  // Trigger dramatic warp-core breach explosion when a ship is destroyed
   useEffect(() => {
     if (!destroyTarget) return
     const pos = getCenterRef.current(destroyTarget)
@@ -78,9 +77,9 @@ export function CombatEffectsCanvas({
         x: pos.x,
         y: pos.y,
         radius: 10,
-        maxRadius: 170,
+        maxRadius: 185,
         life: 0,
-        maxLife: 850,
+        maxLife: 880,
         color: '#38bdf8',
         lineWidth: 5,
       },
@@ -88,26 +87,26 @@ export function CombatEffectsCanvas({
         x: pos.x,
         y: pos.y,
         radius: 6,
-        maxRadius: 135,
+        maxRadius: 145,
         life: 0,
-        maxLife: 650,
+        maxLife: 680,
         color: '#f97316',
         lineWidth: 6,
       }
     )
 
-    const colors = ['#ffffff', '#fef08a', '#fb923c', '#ef4444', '#38bdf8']
-    for (let i = 0; i < 85; i++) {
+    const colors = ['#ffffff', '#fef08a', '#fb923c', '#ef4444', '#38bdf8', '#4ade80']
+    for (let i = 0; i < 90; i++) {
       const angle = Math.random() * Math.PI * 2
-      const speed = 1.4 + Math.random() * 6.8
+      const speed = 1.4 + Math.random() * 7.2
       particles.push({
         x: pos.x + (Math.random() - 0.5) * 26,
         y: pos.y + (Math.random() - 0.5) * 18,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         life: 0,
-        maxLife: 500 + Math.random() * 650,
-        size: 1.8 + Math.random() * 4.2,
+        maxLife: 500 + Math.random() * 680,
+        size: 1.8 + Math.random() * 4.4,
         color: colors[i % colors.length],
         glow: true,
       })
@@ -149,15 +148,15 @@ export function CombatEffectsCanvas({
       const arr = particlesRef.current
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2
-        const speed = (1.1 + Math.random() * 3.8) * speedScale
+        const speed = (1.1 + Math.random() * 3.9) * speedScale
         arr.push({
           x,
           y,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
           life: 0,
-          maxLife: 240 + Math.random() * 340,
-          size: 1.4 + Math.random() * 2.6,
+          maxLife: 240 + Math.random() * 360,
+          size: 1.4 + Math.random() * 2.8,
           color: colors[i % colors.length],
           glow: true,
         })
@@ -198,17 +197,15 @@ export function CombatEffectsCanvas({
       ctx.globalAlpha = alpha
       ctx.lineCap = 'round'
 
-      // Outer luminous plasma halo
       ctx.strokeStyle = outerColor
       ctx.shadowColor = outerColor
-      ctx.shadowBlur = 18
+      ctx.shadowBlur = 20
       ctx.lineWidth = widthOuter
       ctx.beginPath()
       ctx.moveTo(x1, y1)
       ctx.lineTo(x2, y2)
       ctx.stroke()
 
-      // White-hot inner core
       ctx.strokeStyle = innerColor
       ctx.shadowBlur = 8
       ctx.lineWidth = Math.max(1.8, widthOuter * 0.34)
@@ -217,7 +214,6 @@ export function CombatEffectsCanvas({
       ctx.lineTo(x2, y2)
       ctx.stroke()
 
-      // Emitter muzzle flare
       ctx.fillStyle = innerColor
       ctx.beginPath()
       ctx.arc(x1, y1, widthOuter * 0.65, 0, Math.PI * 2)
@@ -244,7 +240,6 @@ export function CombatEffectsCanvas({
       ctx.arc(x, y, radius * 2.6, 0, Math.PI * 2)
       ctx.fill()
 
-      // Star-trek 4-point star flare spikes
       ctx.strokeStyle = '#ffffff'
       ctx.globalAlpha = 0.85
       ctx.lineWidth = 1.6
@@ -265,11 +260,9 @@ export function CombatEffectsCanvas({
       const originRaw = getCenterRef.current(vfx.attacker)
       const targetRaw = getCenterRef.current(vfx.target)
 
-      // Offset slightly toward front emitter of attacker
       const dirX = vfx.attacker === 'player' ? 1 : -1
       const dirY = vfx.attacker === 'player' ? -1 : 1
       const origin = { x: originRaw.x + dirX * 26, y: originRaw.y + dirY * 14 }
-      // If miss, overshoot past target
       const missOffset = vfx.hit ? { x: 0, y: 0 } : { x: dirX * 72, y: dirY * -68 }
       const target = {
         x: targetRaw.x + missOffset.x,
@@ -280,78 +273,104 @@ export function CombatEffectsCanvas({
         ? ['#e0f2fe', '#38bdf8', '#22d3ee', '#ffffff']
         : ['#ffffff', '#fef08a', '#fb923c', '#ef4444']
 
-      // --- CONTINUOUS PHASER BEAMS ---
+      // --- CONTINUOUS PHASERS, POLARON, SPIRAL DISRUPTOR, BORG CUTTING BEAM ---
       if (
         vfx.vfx === 'phaser_array' ||
         vfx.vfx === 'wide_phaser' ||
         vfx.vfx === 'precision_lance' ||
         vfx.vfx === 'dual_phaser' ||
-        vfx.vfx === 'regen_phaser'
+        vfx.vfx === 'regen_phaser' ||
+        vfx.vfx === 'spiral_disruptor' ||
+        vfx.vfx === 'polaron_beam' ||
+        vfx.vfx === 'borg_cutting_beam' ||
+        vfx.vfx === 'ult_picard_maneuver' ||
+        vfx.vfx === 'ult_omega_barrage'
       ) {
         const beamIn = Math.min(1, progress / 0.16)
         const beamAlpha = progress > 0.8 ? Math.max(0, (1 - progress) / 0.2) : 1
-        // Track cleanly across target hull during active window
         const sweepT = Math.max(0, Math.min(1, (progress - 0.14) / 0.68))
-        const sweepX = target.x + (sweepT - 0.5) * 44
-        const sweepY = target.y + (sweepT - 0.5) * -22
+        const sweepX = target.x + (sweepT - 0.5) * 48
+        const sweepY = target.y + (sweepT - 0.5) * -24
         const tipX = origin.x + (sweepX - origin.x) * beamIn
         const tipY = origin.y + (sweepY - origin.y) * beamIn
 
         const outerColor =
-          vfx.vfx === 'precision_lance'
-            ? '#38bdf8'
-            : vfx.vfx === 'regen_phaser'
-              ? '#2dd4bf'
-              : vfx.vfx === 'wide_phaser'
-                ? '#f97316'
-                : '#f59e0b'
+          vfx.vfx === 'borg_cutting_beam'
+            ? '#22c55e'
+            : vfx.vfx === 'polaron_beam'
+              ? '#818cf8'
+              : vfx.vfx === 'spiral_disruptor'
+                ? '#facc15'
+                : vfx.vfx === 'precision_lance' || vfx.vfx === 'ult_picard_maneuver'
+                  ? '#38bdf8'
+                  : vfx.vfx === 'regen_phaser'
+                    ? '#2dd4bf'
+                    : vfx.vfx === 'wide_phaser' || vfx.vfx === 'ult_omega_barrage'
+                      ? '#f97316'
+                      : '#f59e0b'
         const innerColor =
-          vfx.vfx === 'precision_lance' || vfx.vfx === 'regen_phaser' ? '#f0fdfa' : '#fef3c7'
-        const thickness = vfx.vfx === 'wide_phaser' ? 10 : vfx.vfx === 'precision_lance' ? 5.5 : 7.5
+          vfx.vfx === 'borg_cutting_beam'
+            ? '#dcfce7'
+            : vfx.vfx === 'polaron_beam'
+              ? '#eef2ff'
+              : vfx.vfx === 'precision_lance' || vfx.vfx === 'regen_phaser' || vfx.vfx === 'ult_picard_maneuver'
+                ? '#f0fdfa'
+                : '#fef3c7'
+        const thickness =
+          vfx.vfx === 'ult_omega_barrage'
+            ? 14
+            : vfx.vfx === 'borg_cutting_beam' || vfx.vfx === 'wide_phaser'
+              ? 10.5
+              : vfx.vfx === 'precision_lance'
+                ? 5.5
+                : 7.5
 
-        if (vfx.vfx === 'dual_phaser' || vfx.vfx === 'wide_phaser') {
-          drawGlowBeam(
-            origin.x - 14,
-            origin.y - 10,
-            tipX,
-            tipY - 5,
-            outerColor,
-            innerColor,
-            thickness * 0.78,
-            beamAlpha
-          )
-          drawGlowBeam(
-            origin.x + 14,
-            origin.y + 10,
-            tipX,
-            tipY + 5,
-            outerColor,
-            innerColor,
-            thickness * 0.78,
-            beamAlpha
-          )
+        // Picard Maneuver: warp-flash ghost vector firing dual converging beams!
+        if (vfx.vfx === 'ult_picard_maneuver') {
+          const ghostX = origin.x + dirX * 92
+          const ghostY = origin.y + dirY * 46 - 48
+          drawGlowBeam(origin.x, origin.y, ghostX, ghostY, '#38bdf8', '#ffffff', 3, beamAlpha * 0.65)
+          drawTorpedoOrb(ghostX, ghostY, 8, '#a5f3fc', 'rgba(34, 211, 238, 0.7)')
+          drawGlowBeam(ghostX, ghostY, tipX, tipY, '#38bdf8', '#ffffff', 10, beamAlpha)
+          drawGlowBeam(origin.x, origin.y, tipX, tipY, '#f59e0b', '#fef3c7', 9, beamAlpha)
+        } else if (vfx.vfx === 'dual_phaser' || vfx.vfx === 'wide_phaser' || vfx.vfx === 'ult_omega_barrage') {
+          drawGlowBeam(origin.x - 14, origin.y - 10, tipX, tipY - 5, outerColor, innerColor, thickness * 0.78, beamAlpha)
+          drawGlowBeam(origin.x + 14, origin.y + 10, tipX, tipY + 5, outerColor, innerColor, thickness * 0.78, beamAlpha)
+          if (vfx.vfx === 'ult_omega_barrage' && progress > 0.22 && progress < 0.76) {
+            const tp = (progress - 0.22) / 0.54
+            drawTorpedoOrb(
+              origin.x + (target.x - origin.x) * tp,
+              origin.y + (target.y - origin.y) * tp,
+              13,
+              '#ccfbf1',
+              'rgba(20, 184, 166, 0.95)'
+            )
+          }
         } else {
           drawGlowBeam(origin.x, origin.y, tipX, tipY, outerColor, innerColor, thickness, beamAlpha)
         }
 
-        // Continuous sizzling impact sparks on target hull/shields
         if (vfx.hit && beamIn >= 0.98 && progress < 0.84) {
-          if (Math.random() < 0.75) {
-            spawnSparks(tipX, tipY, 3, impactColors, 0.85)
+          if (Math.random() < 0.8) {
+            const sparkSet =
+              vfx.vfx === 'borg_cutting_beam'
+                ? ['#ffffff', '#4ade80', '#22c55e']
+                : vfx.vfx === 'polaron_beam'
+                  ? ['#ffffff', '#a5b4fc', '#818cf8']
+                  : impactColors
+            spawnSparks(tipX, tipY, 3, sparkSet, 0.9)
           }
-          // Shield ripple ring once on contact
           if (!triggeredImpactsRef.current.has('phaser-hit')) {
             triggeredImpactsRef.current.add('phaser-hit')
             spawnShockwave(
               tipX,
               tipY,
-              vfx.isCrit ? 78 : 54,
-              vfx.shieldHit ? '#38bdf8' : '#fb923c',
-              420,
-              vfx.isCrit ? 4 : 2.6
+              vfx.vfx.startsWith('ult_') ? 115 : vfx.isCrit ? 82 : 56,
+              vfx.vfx === 'borg_cutting_beam' ? '#4ade80' : vfx.shieldHit ? '#38bdf8' : '#fb923c',
+              460,
+              vfx.isCrit || vfx.vfx.startsWith('ult_') ? 4.5 : 2.8
             )
           }
-          // Shield leech feedback motes for Prometheus Regen Phaser
           if (vfx.vfx === 'regen_phaser' && Math.random() < 0.45) {
             const leechT = Math.random()
             particlesRef.current.push({
@@ -370,19 +389,27 @@ export function CombatEffectsCanvas({
         return
       }
 
-      // --- PULSE PHASER CANNONS (Defiant rapid-fire 4-bolt bursts) ---
-      if (vfx.vfx === 'pulse_phaser') {
-        const boltCount = 5
+      // --- PULSE PHASER / KLINGON DISRUPTOR BOLTS / ALPHA OVERLOAD ULTIMATE ---
+      if (
+        vfx.vfx === 'pulse_phaser' ||
+        vfx.vfx === 'disruptor_bolts' ||
+        vfx.vfx === 'ult_alpha_overload'
+      ) {
+        const boltCount = vfx.vfx === 'ult_alpha_overload' ? 9 : 5
+        const isGreen = vfx.vfx === 'disruptor_bolts'
+        const boltOuter = isGreen ? '#22c55e' : '#fb923c'
+        const boltInner = isGreen ? '#dcfce7' : '#fef9c3'
+
         for (let i = 0; i < boltCount; i++) {
-          const startP = i * 0.13
+          const startP = i * (vfx.vfx === 'ult_alpha_overload' ? 0.065 : 0.13)
           const localP = (progress - startP) / 0.34
           if (localP < 0 || localP > 1) continue
 
-          const laneOffset = (i % 2 === 0 ? -1 : 1) * 11
+          const laneOffset = (i % 2 === 0 ? -1 : 1) * 12
           const sx = origin.x + laneOffset
           const sy = origin.y + laneOffset * 0.5
-          const ex = target.x + (Math.sin(i * 2.1) * 16)
-          const ey = target.y + (Math.cos(i * 1.7) * 10)
+          const ex = target.x + Math.sin(i * 2.1) * 18
+          const ey = target.y + Math.cos(i * 1.7) * 12
 
           const headX = sx + (ex - sx) * localP
           const headY = sy + (ey - sy) * localP
@@ -390,20 +417,45 @@ export function CombatEffectsCanvas({
           const tailX = sx + (ex - sx) * tailP
           const tailY = sy + (ey - sy) * tailP
 
-          drawGlowBeam(tailX, tailY, headX, headY, '#fb923c', '#fef9c3', 6.5, 0.98)
+          drawGlowBeam(tailX, tailY, headX, headY, boltOuter, boltInner, 6.8, 0.98)
 
           const key = `pulse-${i}`
           if (vfx.hit && localP > 0.88 && !triggeredImpactsRef.current.has(key)) {
             triggeredImpactsRef.current.add(key)
-            spawnSparks(ex, ey, 10, impactColors, 1.1)
-            spawnShockwave(ex, ey, 36, vfx.shieldHit ? '#38bdf8' : '#fb923c', 280, 2.2)
+            spawnSparks(ex, ey, 11, isGreen ? ['#ffffff', '#4ade80', '#22c55e'] : impactColors, 1.15)
+            spawnShockwave(ex, ey, 40, isGreen ? '#4ade80' : vfx.shieldHit ? '#38bdf8' : '#fb923c', 280, 2.4)
+          }
+        }
+
+        // Alpha Overload fires 3 simultaneous Quantum Torpedoes on top of the pulse bolts!
+        if (vfx.vfx === 'ult_alpha_overload') {
+          for (let q = 0; q < 3; q++) {
+            const lp = (progress - 0.18 - q * 0.09) / 0.52
+            if (lp < 0 || lp > 1) continue
+            const mid = {
+              x: (origin.x + target.x) * 0.5 + (q - 1) * 44,
+              y: (origin.y + target.y) * 0.5 - 38,
+            }
+            const pt = quadBezier(lp, origin, mid, target)
+            drawTorpedoOrb(pt.x, pt.y, 9.5, '#67e8f9', 'rgba(14, 165, 233, 0.95)')
+            if (lp > 0.9 && !triggeredImpactsRef.current.has(`ult-q-${q}`)) {
+              triggeredImpactsRef.current.add(`ult-q-${q}`)
+              spawnShockwave(target.x, target.y, 98, '#38bdf8', 520, 4.5)
+              spawnSparks(target.x, target.y, 26, ['#ffffff', '#67e8f9', '#fb923c'], 1.4)
+            }
           }
         }
         return
       }
 
-      // --- TACHYON DRAIN BEAM (Spiraling double-helix energy siphon) ---
-      if (vfx.vfx === 'tachyon_drain') {
+      // --- TACHYON DRAIN / BORG ASSIMILATION / TEMPORAL RIFT ULTIMATE ---
+      if (
+        vfx.vfx === 'tachyon_drain' ||
+        vfx.vfx === 'borg_assimilation' ||
+        vfx.vfx === 'ult_temporal_rift'
+      ) {
+        const isBorg = vfx.vfx === 'borg_assimilation'
+        const isUlt = vfx.vfx === 'ult_temporal_rift'
         const alpha = progress > 0.82 ? (1 - progress) / 0.18 : 1
         const reach = Math.min(1, progress / 0.2)
         const dx = target.x - origin.x
@@ -414,50 +466,56 @@ export function CombatEffectsCanvas({
 
         ctx.save()
         ctx.globalAlpha = alpha
-        for (let strand = 0; strand < 2; strand++) {
+        for (let strand = 0; strand < (isUlt ? 3 : 2); strand++) {
           ctx.beginPath()
           const steps = 42
           for (let s = 0; s <= steps; s++) {
             const frac = (s / steps) * reach
             const wave =
-              Math.sin(frac * 22 - progress * 24 + strand * Math.PI) * (10 * Math.sin(frac * Math.PI))
+              Math.sin(frac * 22 - progress * 26 + strand * ((Math.PI * 2) / (isUlt ? 3 : 2))) *
+              ((isUlt ? 16 : 10) * Math.sin(frac * Math.PI))
             const px = origin.x + dx * frac + nx * wave
             const py = origin.y + dy * frac + ny * wave
             if (s === 0) ctx.moveTo(px, py)
             else ctx.lineTo(px, py)
           }
-          ctx.strokeStyle = strand === 0 ? '#22d3ee' : '#a5f3fc'
-          ctx.shadowColor = '#06b6d4'
-          ctx.shadowBlur = 14
-          ctx.lineWidth = strand === 0 ? 4 : 2.2
+          ctx.strokeStyle = isBorg
+            ? strand === 0
+              ? '#22c55e'
+              : '#86efac'
+            : strand === 0
+              ? '#22d3ee'
+              : '#a5f3fc'
+          ctx.shadowColor = isBorg ? '#16a34a' : '#06b6d4'
+          ctx.shadowBlur = 16
+          ctx.lineWidth = strand === 0 ? (isUlt ? 5.5 : 4) : 2.4
           ctx.stroke()
         }
         ctx.restore()
 
         if (vfx.hit && reach >= 0.98 && progress < 0.85) {
-          // Reverse siphon particles flowing back to attacker
-          if (Math.random() < 0.7) {
+          if (Math.random() < 0.75) {
             particlesRef.current.push({
-              x: target.x + (Math.random() - 0.5) * 18,
-              y: target.y + (Math.random() - 0.5) * 18,
-              vx: (origin.x - target.x) * 0.045 + (Math.random() - 0.5),
-              vy: (origin.y - target.y) * 0.045 + (Math.random() - 0.5),
+              x: target.x + (Math.random() - 0.5) * 20,
+              y: target.y + (Math.random() - 0.5) * 20,
+              vx: (origin.x - target.x) * 0.048 + (Math.random() - 0.5),
+              vy: (origin.y - target.y) * 0.048 + (Math.random() - 0.5),
               life: 0,
               maxLife: 380,
               size: 2.8,
-              color: '#67e8f9',
+              color: isBorg ? '#4ade80' : '#67e8f9',
               glow: true,
             })
           }
           if (!triggeredImpactsRef.current.has('tachyon')) {
             triggeredImpactsRef.current.add('tachyon')
-            spawnShockwave(target.x, target.y, 64, '#22d3ee', 460, 3)
+            spawnShockwave(target.x, target.y, isUlt ? 124 : 68, isBorg ? '#4ade80' : '#22d3ee', 520, isUlt ? 5 : 3)
           }
         }
         return
       }
 
-      // --- TORPEDO SALVOS (Photon, Quantum, Tricobalt, Transphasic, Plasma, Micro-Swarm) ---
+      // --- TORPEDO SALVOS ---
       if (
         vfx.vfx === 'photon_torpedo' ||
         vfx.vfx === 'quantum_torpedo' ||
@@ -484,7 +542,11 @@ export function CombatEffectsCanvas({
                 ? { core: '#e0f2fe', halo: 'rgba(56, 189, 248, 0.88)', radius: 9.5 }
                 : vfx.vfx === 'plasma_torpedo'
                   ? { core: '#fda4af', halo: 'rgba(244, 63, 94, 0.9)', radius: 9.5 }
-                  : { core: '#fde047', halo: 'rgba(249, 115, 22, 0.92)', radius: vfx.vfx === 'micro_torpedo_swarm' ? 5.5 : 8.5 }
+                  : {
+                      core: '#fde047',
+                      halo: 'rgba(249, 115, 22, 0.92)',
+                      radius: vfx.vfx === 'micro_torpedo_swarm' ? 5.5 : 8.5,
+                    }
 
         for (let i = 0; i < count; i++) {
           const stagger = count === 1 ? 0 : i * (vfx.vfx === 'micro_torpedo_swarm' ? 0.065 : 0.12)
@@ -504,7 +566,6 @@ export function CombatEffectsCanvas({
 
           const pt = quadBezier(localP, origin, mid, endPt)
 
-          // Transphasic phase shimmer alpha
           if (vfx.vfx === 'transphasic_torpedo') {
             ctx.save()
             ctx.globalAlpha = 0.55 + 0.45 * Math.sin(localP * 32)
@@ -514,7 +575,6 @@ export function CombatEffectsCanvas({
             drawTorpedoOrb(pt.x, pt.y, palette.radius, palette.core, palette.halo)
           }
 
-          // Trailing exhaust particles
           if (Math.random() < 0.85) {
             particlesRef.current.push({
               x: pt.x + (Math.random() - 0.5) * 4,
@@ -529,7 +589,6 @@ export function CombatEffectsCanvas({
             })
           }
 
-          // Impact explosion burst
           const key = `torp-${i}`
           if (vfx.hit && localP >= 0.92 && !triggeredImpactsRef.current.has(key)) {
             triggeredImpactsRef.current.add(key)
@@ -565,16 +624,16 @@ export function CombatEffectsCanvas({
         return
       }
 
-      // --- PEREGRINE FIGHTER WING STRIKE (3 animated delta-wing fighters!) ---
-      if (vfx.vfx === 'fighter_strike') {
-        const offsets = [-34, 0, 34]
+      // --- PEREGRINE FIGHTER WING & FULL WING SCRAMBLE ULTIMATE ---
+      if (vfx.vfx === 'fighter_strike' || vfx.vfx === 'ult_wing_scramble') {
+        const offsets = vfx.vfx === 'ult_wing_scramble' ? [-66, -40, -14, 14, 40, 66] : [-34, 0, 34]
         offsets.forEach((off, idx) => {
-          const localP = Math.max(0, Math.min(1, (progress - idx * 0.05) / 0.88))
+          const localP = Math.max(0, Math.min(1, (progress - idx * 0.04) / 0.85))
           if (localP <= 0 || localP >= 1) return
 
           const ctrl = {
-            x: (origin.x + target.x) * 0.5 + off * 1.4,
-            y: (origin.y + target.y) * 0.5 - 56 + off * 0.4,
+            x: (origin.x + target.x) * 0.5 + off * 1.3,
+            y: (origin.y + target.y) * 0.5 - 58 + off * 0.35,
           }
           const exitPt = {
             x: target.x + dirX * 95 + off,
@@ -584,7 +643,6 @@ export function CombatEffectsCanvas({
           const nextPos = quadBezier(Math.min(1, localP + 0.02), origin, ctrl, exitPt)
           const angle = Math.atan2(nextPos.y - pos.y, nextPos.x - pos.x)
 
-          // Engine trail particle
           particlesRef.current.push({
             x: pos.x,
             y: pos.y,
@@ -597,7 +655,6 @@ export function CombatEffectsCanvas({
             glow: true,
           })
 
-          // Draw delta-wing Peregrine fighter silhouette
           ctx.save()
           ctx.translate(pos.x, pos.y)
           ctx.rotate(angle)
@@ -614,34 +671,33 @@ export function CombatEffectsCanvas({
           ctx.stroke()
           ctx.restore()
 
-          // Fire mini phaser pulses mid-pass toward target!
-          if (localP > 0.36 && localP < 0.68) {
-            drawGlowBeam(pos.x, pos.y, target.x + off * 0.4, target.y, '#fb923c', '#fef9c3', 3.4, 0.9)
+          if (localP > 0.34 && localP < 0.7) {
+            drawGlowBeam(pos.x, pos.y, target.x + off * 0.3, target.y, '#fb923c', '#fef9c3', 3.6, 0.9)
             const key = `fighter-${idx}`
             if (vfx.hit && !triggeredImpactsRef.current.has(key)) {
               triggeredImpactsRef.current.add(key)
-              spawnSparks(target.x + off * 0.3, target.y, 12, impactColors, 1)
-              spawnShockwave(target.x, target.y, 52, vfx.shieldHit ? '#38bdf8' : '#fb923c', 320, 2.4)
+              spawnSparks(target.x + off * 0.25, target.y, 12, impactColors, 1.1)
+              spawnShockwave(target.x, target.y, 58, vfx.shieldHit ? '#38bdf8' : '#fb923c', 340, 2.6)
             }
           }
         })
         return
       }
 
-      // --- MULTI-VECTOR ASSAULT (Prometheus 3-vector converging tri-strike) ---
-      if (vfx.vfx === 'multi_vector_assault') {
+      // --- MULTI-VECTOR ASSAULT & TRI-VECTOR WARP STRIKE ULTIMATE ---
+      if (vfx.vfx === 'multi_vector_assault' || vfx.vfx === 'ult_trivector_warp') {
+        const isUlt = vfx.vfx === 'ult_trivector_warp'
         const vectors = [
           { x: origin.x, y: origin.y },
-          { x: (origin.x + target.x) * 0.5 - 88, y: (origin.y + target.y) * 0.5 - 64 },
-          { x: (origin.x + target.x) * 0.5 + 88, y: (origin.y + target.y) * 0.5 + 54 },
+          { x: (origin.x + target.x) * 0.5 - 92, y: (origin.y + target.y) * 0.5 - 68 },
+          { x: (origin.x + target.x) * 0.5 + 92, y: (origin.y + target.y) * 0.5 + 56 },
         ]
         const alpha = progress > 0.82 ? (1 - progress) / 0.18 : 1
         vectors.forEach((vec, idx) => {
-          // Flanking holo-vector anchor node
           if (idx > 0) {
-            drawTorpedoOrb(vec.x, vec.y, 5, '#fda4af', 'rgba(244, 63, 94, 0.7)')
+            drawTorpedoOrb(vec.x, vec.y, isUlt ? 7 : 5, '#fda4af', 'rgba(244, 63, 94, 0.75)')
           }
-          if (progress > 0.16 && progress < 0.88) {
+          if (progress > 0.14 && progress < 0.88) {
             drawGlowBeam(
               vec.x,
               vec.y,
@@ -649,30 +705,29 @@ export function CombatEffectsCanvas({
               target.y + (idx - 1) * 6,
               idx === 0 ? '#f43f5e' : '#38bdf8',
               '#ffffff',
-              idx === 0 ? 7.5 : 5.5,
+              isUlt ? 10 : idx === 0 ? 7.5 : 5.5,
               alpha
             )
           }
         })
 
-        // Converging bonus torpedo from primary vector
-        if (progress > 0.2 && progress < 0.72) {
-          const tp = (progress - 0.2) / 0.52
+        if (progress > 0.18 && progress < 0.72) {
+          const tp = (progress - 0.18) / 0.54
           const tx = origin.x + (target.x - origin.x) * tp
           const ty = origin.y + (target.y - origin.y) * tp
-          drawTorpedoOrb(tx, ty, 8.5, '#67e8f9', 'rgba(244, 63, 94, 0.9)')
+          drawTorpedoOrb(tx, ty, isUlt ? 11 : 8.5, '#67e8f9', 'rgba(244, 63, 94, 0.9)')
         }
 
         if (vfx.hit && progress > 0.65 && !triggeredImpactsRef.current.has('mva')) {
           triggeredImpactsRef.current.add('mva')
-          spawnShockwave(target.x, target.y, 112, '#f43f5e', 560, 4.5)
-          spawnShockwave(target.x, target.y, 76, '#38bdf8', 420, 3)
-          spawnSparks(target.x, target.y, 34, ['#ffffff', '#fda4af', '#38bdf8', '#fbbf24'], 1.45)
+          spawnShockwave(target.x, target.y, isUlt ? 140 : 112, '#f43f5e', 580, 5)
+          spawnShockwave(target.x, target.y, isUlt ? 98 : 76, '#38bdf8', 440, 3.4)
+          spawnSparks(target.x, target.y, isUlt ? 48 : 34, ['#ffffff', '#fda4af', '#38bdf8', '#fbbf24'], 1.55)
         }
         return
       }
 
-      // --- SENSOR LOCK (Scanning reticle beams on target) ---
+      // --- SENSOR LOCK ---
       if (vfx.vfx === 'sensor_lock') {
         const alpha = progress > 0.8 ? (1 - progress) / 0.2 : 1
         drawGlowBeam(origin.x, origin.y, target.x, target.y, '#06b6d4', '#cffafe', 3, alpha * 0.7)
@@ -690,7 +745,7 @@ export function CombatEffectsCanvas({
         return
       }
 
-      // --- SELF BUFFS (Shield Boost, Armor Boost, Overcharge, Cloak Roll, Saucer Sep, Countermeasures) ---
+      // --- SELF BUFFS ---
       const selfPos = originRaw
       const buffKey = `buff-${vfx.id}`
       if (!triggeredImpactsRef.current.has(buffKey)) {
@@ -709,7 +764,6 @@ export function CombatEffectsCanvas({
           spawnShockwave(selfPos.x, selfPos.y, 96, '#fbbf24', 520, 3.8)
           spawnSparks(selfPos.x, selfPos.y, 34, ['#ffffff', '#22d3ee', '#fbbf24'], 1.25)
         } else {
-          // cloak_roll or countermeasures
           spawnShockwave(selfPos.x, selfPos.y, 84, '#67e8f9', 500, 3)
           spawnSparks(selfPos.x, selfPos.y, 18, ['#ffffff', '#a5f3fc', '#38bdf8'], 0.95)
         }
@@ -722,12 +776,10 @@ export function CombatEffectsCanvas({
 
       ctx.clearRect(0, 0, width, height)
 
-      // Render current attack / buff animation
       if (vfxRef.current) {
         renderVfx(vfxRef.current, now)
       }
 
-      // Update & render shockwaves
       const waves = shockwavesRef.current
       for (let i = waves.length - 1; i >= 0; i--) {
         const w = waves[i]
@@ -747,13 +799,11 @@ export function CombatEffectsCanvas({
         ctx.shadowBlur = 12
         ctx.lineWidth = Math.max(1, w.lineWidth * (1 - t * 0.7))
         ctx.beginPath()
-        // Slightly squashed isometric shockwave ellipse!
         ctx.ellipse(w.x, w.y, w.radius, w.radius * 0.62, -0.22, 0, Math.PI * 2)
         ctx.stroke()
         ctx.restore()
       }
 
-      // Update & render particles
       const pts = particlesRef.current
       for (let i = pts.length - 1; i >= 0; i--) {
         const p = pts[i]

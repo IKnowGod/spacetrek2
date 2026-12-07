@@ -1,10 +1,25 @@
-export type ShipClassId =
+export type PlayerShipClassId =
   | 'defiant'
   | 'sovereign'
   | 'odyssey'
   | 'intrepid'
   | 'akira'
   | 'prometheus'
+
+export type EnemyShipClassId =
+  | 'klingon_bop'
+  | 'romulan_warbird'
+  | 'cardassian_galor'
+  | 'dominion_bug'
+  | 'borg_cube'
+
+export type ShipClassId = PlayerShipClassId | EnemyShipClassId
+
+export type FactionId = 'federation' | 'klingon' | 'romulan' | 'cardassian' | 'dominion' | 'borg'
+
+export type GameMode = 'gauntlet' | 'skirmish'
+
+export type PowerStance = 'weapons' | 'shields' | 'impulse'
 
 export type DamageType = 'energy' | 'kinetic' | 'utility'
 
@@ -31,6 +46,19 @@ export type AttackVfxType =
   | 'overcharge'
   | 'saucer_separation'
   | 'countermeasures'
+  // Alien & Boss VFX
+  | 'disruptor_bolts'
+  | 'spiral_disruptor'
+  | 'polaron_beam'
+  | 'borg_cutting_beam'
+  | 'borg_assimilation'
+  // Captain Ultimates
+  | 'ult_alpha_overload'
+  | 'ult_picard_maneuver'
+  | 'ult_omega_barrage'
+  | 'ult_temporal_rift'
+  | 'ult_wing_scramble'
+  | 'ult_trivector_warp'
 
 export type StatusEffectId =
   | 'evasive'
@@ -42,6 +70,9 @@ export type StatusEffectId =
   | 'cloakAmbush'
   | 'plasmaBurn'
   | 'reactorSurge'
+  | 'staggered'
+  | 'adaptedEnergy'
+  | 'adaptedKinetic'
 
 export interface StatusEffect {
   id: StatusEffectId
@@ -64,33 +95,30 @@ export interface MoveDefinition {
   subtitle: string
   tooltip: string
   oneTimeUse?: boolean
-  /** Special override: percentage of damage dealt to shields (default energy=1.5, kinetic=0.5) */
+  isUltimate?: boolean
+  guaranteedCrit?: boolean
   shieldMultiplierOverride?: number
-  /** Special override: percentage of damage dealt to armor (default energy=0.75, kinetic=1.5) */
   armorMultiplierOverride?: number
-  /** Special override: percentage of damage dealt to exposed hull (default energy=0.75, kinetic=1.25) */
   hullMultiplierOverride?: number
-  /** Instant heals / restores on user */
   restoreShields?: number
   restoreArmor?: number
   restoreHull?: number
   restoreReactor?: number
-  /** Drain enemy reactor & return to attacker */
   drainReactor?: number
-  /** Restore shields as % of total damage dealt */
   shieldLeechRatio?: number
-  /** Clear negative debuffs on user */
   cleansesDebuffs?: boolean
-  /** Apply statuses to self */
   selfStatuses?: Array<{ id: StatusEffectId; turns: number }>
-  /** Apply statuses to target (on hit) */
   targetStatuses?: Array<{ id: StatusEffectId; turns: number }>
-  /** Heavy visual impact flag for screen shake */
   heavyImpact?: boolean
+  /** Telegraphed short warning label shown when enemy intends to use this move */
+  intentTag?: string
 }
 
 export interface ShipClassDefinition {
   id: ShipClassId
+  faction: FactionId
+  playable: boolean
+  isBoss?: boolean
   name: string
   registry: string
   className: string
@@ -105,11 +133,56 @@ export interface ShipClassDefinition {
   shieldRegenPercent: number
   baseEvasion: number // percentage 0..100
   moves: [MoveDefinition, MoveDefinition, MoveDefinition, MoveDefinition]
+  ultimate?: MoveDefinition
+}
+
+export type UpgradeId =
+  | 'vampiric_deflector'
+  | 'autoloading_bays'
+  | 'quantum_harmonics'
+  | 'polarized_plating'
+  | 'aux_warp_core'
+  | 'targeting_subroutines'
+  | 'plasma_catalyst'
+  | 'impulse_overhaul'
+  | 'nanite_repair'
+  | 'phase_modulators'
+  | 'overclocked_capacitors'
+  | 'feedback_shields'
+  | 'subspace_coils'
+  | 'reinforced_bulkheads'
+  | 'tactical_alpha'
+
+export interface UpgradeDefinition {
+  id: UpgradeId
+  name: string
+  category: 'offense' | 'defense' | 'tactical'
+  rarity: 'standard' | 'rare' | 'prototype'
+  shortTag: string
+  description: string
+  synergyHint: string
+}
+
+export type AnomalyId =
+  | 'clear_space'
+  | 'mutara_nebula'
+  | 'ion_storm'
+  | 'tachyon_rift'
+  | 'asteroid_field'
+
+export interface SectorAnomaly {
+  id: AnomalyId
+  name: string
+  shortRule: string
+  description: string
+  accentClass: string
 }
 
 export interface ShipBattleState {
   side: 'player' | 'enemy'
   classId: ShipClassId
+  faction: FactionId
+  isBoss?: boolean
   name: string
   registry: string
   className: string
@@ -124,12 +197,15 @@ export interface ShipBattleState {
   reactorRegen: number
   shieldRegenPercent: number
   baseEvasion: number
+  overdrive: number // 0 to 100
+  stance: PowerStance
   statuses: StatusEffect[]
   usedOneTimeMoves: string[]
   saucerSeparated: boolean
+  firstAttackDone: boolean
 }
 
-export type GameScreen = 'select' | 'combat' | 'summary'
+export type GameScreen = 'select' | 'combat' | 'upgrade' | 'summary'
 
 export type TurnPhase =
   | 'player_input'
@@ -143,7 +219,7 @@ export interface FloatingTextItem {
   side: 'player' | 'enemy'
   text: string
   subtext?: string
-  tone: 'shield' | 'armor' | 'hull' | 'crit' | 'miss' | 'heal' | 'status' | 'debuff'
+  tone: 'shield' | 'armor' | 'hull' | 'crit' | 'miss' | 'heal' | 'status' | 'debuff' | 'break'
   offsetX: number
   offsetY: number
 }
@@ -162,11 +238,16 @@ export interface CombatResolution {
   armorDamage: number
   hullDamage: number
   totalDamage: number
+  shieldBreakTriggered: boolean
+  shieldBreakBonusDmg: number
+  reflectedDamage: number
   shieldRestored: number
   armorRestored: number
   hullRestored: number
   reactorRestored: number
   reactorDrained: number
+  overdriveGainedAttacker: number
+  overdriveGainedDefender: number
   appliedSelfStatuses: StatusEffectId[]
   appliedTargetStatuses: StatusEffectId[]
   cleansedDebuffs: boolean
@@ -188,10 +269,26 @@ export interface ActiveVfxEvent {
 }
 
 export interface BattleStats {
+  mode: GameMode
+  sector: number
+  shipsDefeated: number
   turns: number
   playerDamageDealt: number
   playerDamageTaken: number
   playerCrits: number
   playerHighestHit: number
+  shieldBreaks: number
+  ultimatesFired: number
+  score: number
   winner: 'player' | 'enemy' | null
+}
+
+export interface CareerRecord {
+  totalWins: number
+  bossesDefeated: number
+  bestSector: number
+  bestScore: number
+  currentStreak: number
+  bestStreak: number
+  totalRuns: number
 }

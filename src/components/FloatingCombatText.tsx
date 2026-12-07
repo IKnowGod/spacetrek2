@@ -10,6 +10,7 @@ const TONE_STYLES: Record<FloatingTextItem['tone'], string> = {
   armor: 'text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.7)]',
   hull: 'text-rose-400 drop-shadow-[0_2px_12px_rgba(239,68,68,0.8)]',
   crit: 'text-yellow-200 drop-shadow-[0_2px_16px_rgba(250,204,21,0.95)] text-lg sm:text-xl',
+  break: 'text-cyan-100 drop-shadow-[0_2px_18px_rgba(34,211,238,1)] text-base sm:text-lg',
   miss: 'text-slate-300 drop-shadow-[0_2px_8px_rgba(15,23,42,0.9)]',
   heal: 'text-emerald-300 drop-shadow-[0_2px_10px_rgba(52,211,153,0.75)]',
   status: 'text-sky-200 drop-shadow-[0_2px_8px_rgba(56,189,248,0.7)]',
