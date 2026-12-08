@@ -82,6 +82,42 @@ class SoundEngine {
     this.playUiClick(pitch)
   }
 
+  /** Star Trek Warp-In / Warp-Out swoosh & bass snap */
+  public playWarpJump(entering = true): void {
+    const ctx = this.ensureContext()
+    if (!ctx || !this.masterGain) return
+    const now = ctx.currentTime
+
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sawtooth'
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'bandpass'
+    lp.Q.value = 2.2
+
+    if (entering) {
+      osc.frequency.setValueAtTime(1240, now)
+      osc.frequency.exponentialRampToValueAtTime(85, now + 0.42)
+      lp.frequency.setValueAtTime(2200, now)
+      lp.frequency.exponentialRampToValueAtTime(180, now + 0.42)
+    } else {
+      osc.frequency.setValueAtTime(90, now)
+      osc.frequency.exponentialRampToValueAtTime(1480, now + 0.48)
+      lp.frequency.setValueAtTime(220, now)
+      lp.frequency.exponentialRampToValueAtTime(2600, now + 0.48)
+    }
+
+    gain.gain.setValueAtTime(0.001, now)
+    gain.gain.linearRampToValueAtTime(0.28, now + 0.06)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5)
+
+    osc.connect(lp)
+    lp.connect(gain)
+    gain.connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + 0.52)
+  }
+
   /** Heroic rising warp chord when firing a Captain's Overdrive Ultimate */
   public playUltimate(): void {
     const ctx = this.ensureContext()
@@ -186,7 +222,7 @@ class SoundEngine {
       return
     }
 
-    if (vfx === 'fighter_strike' || vfx === 'ult_wing_scramble') {
+    if (vfx === 'fighter_strafe' || vfx === 'ult_wing_scramble') {
       const swoop = ctx.createOscillator()
       const swoopGain = ctx.createGain()
       swoop.type = 'sawtooth'
@@ -341,41 +377,47 @@ class SoundEngine {
         ? 6
         : vfx === 'quantum_torpedo' || vfx === 'ult_alpha_overload'
           ? 3
-          : vfx === 'photon_torpedo' || vfx === 'ult_omega_barrage'
+          : vfx === 'photon_torpedo' || vfx === 'bomber_payload' || vfx === 'ult_omega_barrage'
             ? 2
             : 1
 
-    const spacing = vfx === 'micro_torpedo_swarm' || vfx === 'ult_wing_scramble' ? 0.06 : 0.11
+    const spacing =
+      vfx === 'micro_torpedo_swarm' || vfx === 'ult_wing_scramble'
+        ? 0.06
+        : vfx === 'bomber_payload'
+          ? 0.14
+          : 0.11
 
     for (let i = 0; i < count; i++) {
       const t = now + i * spacing
 
       const bass = ctx.createOscillator()
       const bassGain = ctx.createGain()
-      bass.type = 'sine'
+      bass.type = vfx === 'gravimetric_torpedo' ? 'sawtooth' : 'sine'
       const startPitch =
-        vfx === 'tricobalt_torpedo' || vfx === 'ult_omega_barrage'
-          ? 140
+        vfx === 'tricobalt_torpedo' || vfx === 'gravimetric_torpedo' || vfx === 'ult_omega_barrage'
+          ? 135
           : vfx === 'quantum_torpedo' || vfx === 'transphasic_torpedo' || vfx === 'ult_alpha_overload'
-            ? 230
-            : 185
+            ? 235
+            : vfx === 'bomber_payload'
+              ? 165
+              : 185
+      const dur =
+        vfx === 'tricobalt_torpedo' || vfx === 'gravimetric_torpedo' ? 0.44 : 0.24
       bass.frequency.setValueAtTime(startPitch, t)
       bass.frequency.exponentialRampToValueAtTime(
-        36,
-        t + (vfx === 'tricobalt_torpedo' ? 0.42 : 0.24)
+        vfx === 'gravimetric_torpedo' ? 28 : 36,
+        t + dur
       )
 
       bassGain.gain.setValueAtTime(0.001, t)
       bassGain.gain.linearRampToValueAtTime(count > 2 ? 0.22 : 0.36, t + 0.015)
-      bassGain.gain.exponentialRampToValueAtTime(
-        0.001,
-        t + (vfx === 'tricobalt_torpedo' ? 0.44 : 0.26)
-      )
+      bassGain.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.02)
 
       bass.connect(bassGain)
       bassGain.connect(this.masterGain)
       bass.start(t)
-      bass.stop(t + 0.46)
+      bass.stop(t + dur + 0.04)
 
       const noise = ctx.createBufferSource()
       noise.buffer = this.getNoiseBuffer(ctx)
@@ -516,11 +558,13 @@ class SoundEngine {
     }
 
     const notes =
-      vfx === 'saucer_separation'
+      vfx === 'corvette_detach'
         ? [392, 523.25, 659.25, 783.99]
-        : vfx === 'overcharge'
-          ? [330, 440, 660]
-          : [440, 554.37, 659.25]
+        : vfx === 'launch_craft'
+          ? [440, 587.33, 880]
+          : vfx === 'overcharge'
+            ? [330, 440, 660]
+            : [440, 554.37, 659.25]
 
     notes.forEach((freq, idx) => {
       const t = now + idx * 0.075

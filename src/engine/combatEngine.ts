@@ -1,9 +1,10 @@
-import { ESCORT_TEMPLATES, SHIP_CLASSES, STATUS_METADATA } from '../data/ships'
+import { SHIP_CLASSES, STATUS_METADATA } from '../data/ships'
 import type {
   AnomalyId,
   CombatResolution,
-  EscortRoleId,
+  DeployableCraftId,
   MoveDefinition,
+  PlayerShipClassId,
   ShipBattleState,
   ShipClassId,
   StatusEffect,
@@ -11,12 +12,23 @@ import type {
   UpgradeId,
 } from '../types/game'
 
+const ALT_FED_NAMES: Record<PlayerShipClassId, string[]> = {
+  defiant: ['USS Valiant', 'USS Sao Paulo', 'USS Defiant-B', 'USS Monitor'],
+  sovereign: ['USS Enterprise', 'USS Sovereign', 'USS Endeavour', 'USS Victory'],
+  odyssey: ['USS Horizon', 'USS Yorktown', 'USS Verity', 'USS Lexington'],
+  intrepid: ['USS Pathfinder', 'USS Voyager', 'USS Equinox', 'USS Bellerophon'],
+  akira: ['USS Thunderchild', 'USS Akira', 'USS Rabin', 'USS Spector'],
+  prometheus: ['USS Prometheus', 'USS Cerberus', 'USS Chimera', 'USS Hydra'],
+}
+
 export function createShipBattleState(
   classId: ShipClassId,
   side: 'player' | 'enemy',
   slotIndex = 0,
   scaleFactor = 1,
-  playerUpgrades: UpgradeId[] = []
+  playerUpgrades: UpgradeId[] = [],
+  existingNames: string[] = [],
+  isFlagship = slotIndex === 0
 ): ShipBattleState {
   const def = SHIP_CLASSES[classId]
   const scale = side === 'enemy' ? scaleFactor : 1
@@ -28,7 +40,7 @@ export function createShipBattleState(
   let baseEvasion = def.baseEvasion
   let startingOverdrive = 0
 
-  if (side === 'player' && slotIndex === 0) {
+  if (side === 'player' && isFlagship) {
     if (playerUpgrades.includes('polarized_plating')) maxArmor += 60
     if (playerUpgrades.includes('reinforced_bulkheads')) maxHull += 85
     if (playerUpgrades.includes('aux_warp_core')) {
@@ -38,18 +50,33 @@ export function createShipBattleState(
     if (playerUpgrades.includes('impulse_overhaul')) baseEvasion += 14
   }
 
-  const suffix = slotIndex > 0 ? `-${slotIndex + 1}` : ''
+  let shipName = def.name
+  if (side === 'player' && def.playable) {
+    const pool = ALT_FED_NAMES[classId as PlayerShipClassId]
+    shipName = pool.find((n) => !existingNames.includes(n)) ?? `${def.name}-${slotIndex + 1}`
+  } else if (side === 'enemy') {
+    if (def.playable) {
+      shipName = `ISS ${def.name.replace(/^USS /, '')}`
+    }
+    if (existingNames.includes(shipName)) {
+      shipName = `${shipName} ${slotIndex + 1}`
+    }
+  }
 
   return {
     uid: `${side}-${slotIndex}-${classId}-${Math.random().toString(36).slice(2, 6)}`,
     side,
     slotIndex,
-    isFlagship: slotIndex === 0,
+    isFlagship,
+    unitRole: isFlagship ? 'flagship' : def.unitRole === 'flagship' ? 'capital' : def.unitRole,
     classId,
     faction: def.faction,
     isBoss: def.isBoss,
-    name: `${side === 'enemy' && def.playable ? getRivalFederationName(classId) : def.name}${suffix}`,
-    registry: side === 'enemy' && def.playable ? getRivalFederationRegistry(classId) : def.registry,
+    craftCooldowns: {},
+    corvetteDetached: false,
+    hasActed: false,
+    name: shipName,
+    registry: def.registry,
     className: def.className,
     shields: maxShields,
     maxShields,
@@ -67,54 +94,48 @@ export function createShipBattleState(
     stance: 'weapons',
     statuses: [],
     usedOneTimeMoves: [],
-    saucerSeparated: false,
     firstAttackDone: false,
   }
 }
 
-const ALT_ESCORT_NAMES: Record<EscortRoleId, string[]> = {
-  saber_phaser: ['USS Yeager', 'USS Monitor', 'USS Saber'],
-  defiant_raider: ['USS Sao Paulo', 'USS Valiant-II', 'USS Chimera'],
-  intrepid_medic: ['USS Equinox', 'USS Bellerophon', 'USS Nova'],
-  akira_carrier: ['USS Rabin', 'USS Spector', 'USS Lexington'],
-}
-
-export function createEscortWingmanState(
-  roleId: EscortRoleId,
-  slotIndex: number,
-  existingNames: string[] = []
+export function createDeployedCraftState(
+  craftId: DeployableCraftId,
+  parent: ShipBattleState,
+  slotIndex: number
 ): ShipBattleState {
-  const tmpl = ESCORT_TEMPLATES[roleId]
-  const pool = ALT_ESCORT_NAMES[roleId]
-  const uniqueName = pool.find((n) => !existingNames.includes(n)) ?? `${tmpl.name}-${slotIndex + 1}`
+  const def = SHIP_CLASSES[craftId]
   return {
-    uid: `player-escort-${slotIndex}-${roleId}-${Math.random().toString(36).slice(2, 6)}`,
-    side: 'player',
+    uid: `${parent.side}-craft-${craftId}-${Math.random().toString(36).slice(2, 6)}`,
+    side: parent.side,
     slotIndex,
     isFlagship: false,
-    escortRole: roleId,
-    classId: tmpl.shipClassId,
-    faction: 'federation',
-    name: uniqueName,
-    registry: `ESC-${slotIndex + 1}`,
-    className: tmpl.roleLabel,
-    shields: tmpl.maxShields,
-    maxShields: tmpl.maxShields,
-    armor: tmpl.maxArmor,
-    maxArmor: tmpl.maxArmor,
-    hull: tmpl.maxHull,
-    maxHull: tmpl.maxHull,
-    reactor: 100,
-    maxReactor: 100,
-    reactorRegen: 25,
-    shieldRegenPercent: 0.08,
-    baseEvasion: 15,
-    overdriveRate: 1,
+    unitRole: def.unitRole,
+    classId: craftId,
+    faction: parent.faction,
+    parentUid: parent.uid,
+    craftCooldowns: {},
+    corvetteDetached: false,
+    hasActed: false, // Newly launched/split craft can act immediately on arrival!
+    warpedInAt: performance.now(),
+    name: def.name,
+    registry: def.registry,
+    className: def.className,
+    shields: def.maxShields,
+    maxShields: def.maxShields,
+    armor: def.maxArmor,
+    maxArmor: def.maxArmor,
+    hull: def.maxHull,
+    maxHull: def.maxHull,
+    reactor: def.maxReactor,
+    maxReactor: def.maxReactor,
+    reactorRegen: def.reactorRegen,
+    shieldRegenPercent: def.shieldRegenPercent,
+    baseEvasion: def.baseEvasion,
+    overdriveRate: 0,
     overdrive: 0,
     stance: 'weapons',
     statuses: [],
     usedOneTimeMoves: [],
-    saucerSeparated: false,
     firstAttackDone: false,
   }
 }
@@ -128,7 +149,9 @@ export function applyUpgradeToFlagship(
     ...prevShip,
     statuses: [],
     usedOneTimeMoves: [],
-    saucerSeparated: false,
+    craftCooldowns: {},
+    corvetteDetached: false,
+    hasActed: false,
     firstAttackDone: false,
     reactor: prevShip.maxReactor,
     overdrive: Math.max(prevShip.overdrive, allUpgrades.includes('aux_warp_core') ? 30 : 15),
@@ -152,42 +175,20 @@ export function applyUpgradeToFlagship(
 
 export function fieldRepairFleet(fleet: ShipBattleState[], hullRestorePct = 0.25): ShipBattleState[] {
   return fleet
-    .filter((s) => s.isFlagship || s.hull > 0)
+    .filter((s) => !s.parentUid && (s.isFlagship || s.hull > 0))
     .map((s) => ({
       ...s,
       statuses: [],
       usedOneTimeMoves: [],
-      saucerSeparated: false,
+      craftCooldowns: {},
+      corvetteDetached: false,
+      hasActed: false,
       firstAttackDone: false,
       reactor: s.maxReactor,
       shields: s.maxShields,
       armor: Math.min(s.maxArmor, Math.round(s.armor + s.maxArmor * 0.65)),
       hull: Math.max(1, Math.min(s.maxHull, Math.round(s.hull + s.maxHull * hullRestorePct))),
     }))
-}
-
-function getRivalFederationName(classId: ShipClassId): string {
-  const rivalNames: Partial<Record<ShipClassId, string>> = {
-    defiant: 'USS Defiant-X',
-    sovereign: 'USS Sovereign',
-    odyssey: 'USS Yorktown',
-    intrepid: 'USS Voyager',
-    akira: 'USS Akira',
-    prometheus: 'USS Cerberus',
-  }
-  return rivalNames[classId] ?? SHIP_CLASSES[classId].name
-}
-
-function getRivalFederationRegistry(classId: ShipClassId): string {
-  const registries: Partial<Record<ShipClassId, string>> = {
-    defiant: 'NX-74205',
-    sovereign: 'NCC-73811',
-    odyssey: 'NCC-98300',
-    intrepid: 'NCC-74656-B',
-    akira: 'NCC-62497',
-    prometheus: 'NX-74913',
-  }
-  return registries[classId] ?? SHIP_CLASSES[classId].registry
 }
 
 export function hasStatus(ship: ShipBattleState, id: StatusEffectId): boolean {
@@ -234,7 +235,7 @@ export function getEffectiveMoveCost(
 
 export function getEffectiveEvasion(ship: ShipBattleState, anomaly: AnomalyId = 'clear_space'): number {
   let evasion = ship.baseEvasion
-  if (ship.side === 'player' && ship.isFlagship) {
+  if (ship.side === 'player') {
     if (ship.stance === 'weapons') evasion -= 10
     if (ship.stance === 'impulse') evasion += 18
   }
@@ -244,15 +245,40 @@ export function getEffectiveEvasion(ship: ShipBattleState, anomaly: AnomalyId = 
   return Math.max(0, Math.min(76, evasion))
 }
 
+export function getDeployBlockReason(
+  ship: ShipBattleState,
+  move: MoveDefinition,
+  friendlyFleet: ShipBattleState[]
+): string | null {
+  if (!move.deployCraft) return null
+  const craftId = move.deployCraft.craftId
+  // Check if this ship already has that craft alive on the battlefield!
+  const alreadyLive = friendlyFleet.some(
+    (s) => s.hull > 0 && s.parentUid === ship.uid && s.classId === craftId
+  )
+  if (alreadyLive) return 'DEPLOYED'
+
+  // Check relaunch cooldown (after previous wing was shot down)
+  const cd = ship.craftCooldowns[craftId] ?? 0
+  if (cd > 0) return `CD ${cd}t`
+
+  // Cap active friendly units at 6 so the battlefield stays crisp
+  const liveCount = friendlyFleet.filter((s) => s.hull > 0).length
+  if (liveCount >= 6) return 'FLEET FULL'
+  return null
+}
+
 export function canUseMove(
   ship: ShipBattleState,
   move: MoveDefinition,
-  upgrades: UpgradeId[] = []
+  upgrades: UpgradeId[] = [],
+  friendlyFleet: ShipBattleState[] = []
 ): boolean {
   if (move.isUltimate) return ship.overdrive >= 100
   const cost = getEffectiveMoveCost(ship, move, upgrades)
   if (ship.reactor < cost) return false
   if (move.oneTimeUse && ship.usedOneTimeMoves.includes(move.id)) return false
+  if (move.deployCraft && getDeployBlockReason(ship, move, friendlyFleet)) return false
   return true
 }
 
@@ -300,7 +326,7 @@ export function resolveMoveExecution(
   options?: {
     playerUpgrades?: UpgradeId[]
     anomaly?: AnomalyId
-    damageScale?: number // e.g. 0.5 for AoE splash hits
+    damageScale?: number
     skipResourceSpend?: boolean
   }
 ): {
@@ -318,11 +344,13 @@ export function resolveMoveExecution(
     ...attackerIn,
     statuses: attackerIn.statuses.map((s) => ({ ...s })),
     usedOneTimeMoves: [...attackerIn.usedOneTimeMoves],
+    craftCooldowns: { ...attackerIn.craftCooldowns },
   }
   let defender: ShipBattleState = {
     ...defenderIn,
     statuses: defenderIn.statuses.map((s) => ({ ...s })),
     usedOneTimeMoves: [...defenderIn.usedOneTimeMoves],
+    craftCooldowns: { ...defenderIn.craftCooldowns },
   }
 
   if (!options?.skipResourceSpend) {
@@ -332,12 +360,11 @@ export function resolveMoveExecution(
       const cost = getEffectiveMoveCost(attacker, move, attackerIsPlayer ? playerUpgrades : [])
       attacker.reactor = Math.max(0, attacker.reactor - cost)
     }
-
     if (move.oneTimeUse) {
       attacker.usedOneTimeMoves.push(move.id)
-      if (move.id === 'emergency_saucer_sep') {
-        attacker.saucerSeparated = true
-      }
+    }
+    if (move.deployCraft?.isCorvetteSplit) {
+      attacker.corvetteDetached = true
     }
   }
 
@@ -386,19 +413,24 @@ export function resolveMoveExecution(
     }
   }
 
+  // Pure utility / launch / corvette split move
   if (move.baseDamage <= 0 && (!move.targetStatuses || move.targetStatuses.length === 0)) {
     if (attackerIsPlayer && attacker.isFlagship && !move.isUltimate) {
-      overdriveGainedAttacker = Math.round((anomaly === 'tachyon_rift' ? 22 : 15) * attacker.overdriveRate)
+      overdriveGainedAttacker = Math.round((anomaly === 'tachyon_rift' ? 20 : 14) * attacker.overdriveRate)
       attacker.overdrive = Math.min(100, attacker.overdrive + overdriveGainedAttacker)
     }
     const parts: string[] = []
+    if (move.deployCraft) {
+      parts.push(`Deployed ${SHIP_CLASSES[move.deployCraft.craftId].name}!`)
+    }
     if (shieldRestored > 0) parts.push(`+${shieldRestored} Shields`)
     if (armorRestored > 0) parts.push(`+${armorRestored} Armor`)
     if (hullRestored > 0) parts.push(`+${hullRestored} Hull`)
+    if (move.restoreAllyFlagshipShields) parts.push(`+${move.restoreAllyFlagshipShields} Flagship Shld`)
     if (appliedSelfStatuses.length > 0) {
       parts.push(appliedSelfStatuses.map((id) => STATUS_METADATA[id].name).join(' & '))
     }
-    const summaryLine = `${attacker.name} engaged ${move.name}${parts.length ? ` (${parts.join(', ')})` : ''}.`
+    const summaryLine = `${attacker.name} used ${move.name}${parts.length ? ` (${parts.join(', ')})` : ''}.`
 
     return {
       attacker,
@@ -423,14 +455,19 @@ export function resolveMoveExecution(
         appliedSelfStatuses,
         appliedTargetStatuses,
         cleansedDebuffs,
-        heavyImpact: move.vfx === 'saucer_separation',
+        heavyImpact: Boolean(move.deployCraft?.isCorvetteSplit),
         summaryLine,
       },
     }
   }
 
+  // Accuracy vs Evasion (Anti-craft phasers cut through Fighter/Bomber evasion!)
+  const isTargetCraft = defender.unitRole === 'fighter' || defender.unitRole === 'bomber'
   const defenderEvasion = getEffectiveEvasion(defender, anomaly)
   let accuracyBonus = hasStatus(attacker, 'targetLock') ? 22 : 0
+  if (isTargetCraft && move.antiCraftMultiplier && move.antiCraftMultiplier > 1) {
+    accuracyBonus += 24
+  }
   if (attackerIsPlayer && playerUpgrades.includes('targeting_subroutines')) accuracyBonus += 12
   if (anomaly === 'mutara_nebula') accuracyBonus -= 10
   const hitChance = move.isUltimate
@@ -496,7 +533,7 @@ export function resolveMoveExecution(
   if (!options?.skipResourceSpend) attacker.firstAttackDone = true
 
   let critChance = move.critChance
-  if (attackerIsPlayer && attacker.isFlagship && attacker.stance === 'weapons') critChance += 10
+  if (attackerIsPlayer && attacker.stance === 'weapons') critChance += 10
   if (attackerIsPlayer && playerUpgrades.includes('targeting_subroutines')) critChance += 18
   if (anomaly === 'asteroid_field' && move.damageType === 'kinetic') critChance += 20
   if (hasStatus(attacker, 'targetLock')) critChance += 25
@@ -508,7 +545,11 @@ export function resolveMoveExecution(
   const variance = 0.94 + Math.random() * 0.12
   let rawDamage = move.baseDamage * damageScale * variance
 
-  if (attackerIsPlayer && attacker.isFlagship) {
+  if (isTargetCraft && move.antiCraftMultiplier) {
+    rawDamage *= move.antiCraftMultiplier
+  }
+
+  if (attackerIsPlayer) {
     if (attacker.stance === 'weapons') rawDamage *= 1.25
     else rawDamage *= 0.9
     if (move.damageType === 'kinetic' && playerUpgrades.includes('autoloading_bays')) {
@@ -523,13 +564,9 @@ export function resolveMoveExecution(
   if (hasStatus(defender, 'flanked')) rawDamage *= 1.2
   if (isCrit) rawDamage *= 1.5
 
-  // Borg Adaptation (30% mitigation; bypassed by Ultimates or switching damage type!)
   if (!move.isUltimate) {
-    if (move.damageType === 'energy' && hasStatus(defender, 'adaptedEnergy')) {
-      rawDamage *= 0.7
-    } else if (move.damageType === 'kinetic' && hasStatus(defender, 'adaptedKinetic')) {
-      rawDamage *= 0.7
-    }
+    if (move.damageType === 'energy' && hasStatus(defender, 'adaptedEnergy')) rawDamage *= 0.7
+    else if (move.damageType === 'kinetic' && hasStatus(defender, 'adaptedKinetic')) rawDamage *= 0.7
   }
 
   const { shieldMult, armorMult, hullMult } = getAffinities(
@@ -539,9 +576,7 @@ export function resolveMoveExecution(
   )
 
   let shieldDefenseFactor = hasStatus(defender, 'shieldHardening') ? 0.75 : 1.0
-  if (defenderIsPlayer && defender.isFlagship && defender.stance === 'shields') {
-    shieldDefenseFactor *= 0.75
-  }
+  if (defenderIsPlayer && defender.stance === 'shields') shieldDefenseFactor *= 0.75
 
   let hullDefenseFactor = hasStatus(defender, 'reinforcedHull') ? 0.75 : 1.0
   if (defenderIsPlayer && playerUpgrades.includes('polarized_plating')) hullDefenseFactor *= 0.85
@@ -569,7 +604,6 @@ export function resolveMoveExecution(
   if (defender.armor > 0 && remainingRaw > 0) {
     const flatReduced = Math.max(4, remainingRaw - 8)
     const mitigated = flatReduced * 0.75 * hullDefenseFactor
-
     const armorWear = Math.round(remainingRaw * armorMult * hullDefenseFactor * 0.8)
     const actualArmorLost = Math.min(defender.armor, armorWear)
     armorDamage = actualArmorLost
@@ -677,15 +711,11 @@ export function resolveMoveExecution(
   if (attackerIsPlayer && move.baseDamage > 0) {
     if (move.damageType === 'energy' && playerUpgrades.includes('subspace_coils')) {
       defender.statuses = addOrRefreshStatus(defender.statuses, 'subsystemBreach', 2)
-      if (!appliedTargetStatuses.includes('subsystemBreach')) {
-        appliedTargetStatuses.push('subsystemBreach')
-      }
+      if (!appliedTargetStatuses.includes('subsystemBreach')) appliedTargetStatuses.push('subsystemBreach')
     }
     if (playerUpgrades.includes('plasma_catalyst') && Math.random() < 0.45) {
       defender.statuses = addOrRefreshStatus(defender.statuses, 'plasmaBurn', 2)
-      if (!appliedTargetStatuses.includes('plasmaBurn')) {
-        appliedTargetStatuses.push('plasmaBurn')
-      }
+      if (!appliedTargetStatuses.includes('plasmaBurn')) appliedTargetStatuses.push('plasmaBurn')
     }
   }
 
@@ -761,8 +791,16 @@ export function processEndOfTurn(
   const anomaly = options?.anomaly ?? 'clear_space'
   const isPlayer = shipIn.side === 'player'
 
+  // Tick down any craft relaunch cooldowns
+  const nextCooldowns: Record<string, number> = {}
+  for (const [k, v] of Object.entries(shipIn.craftCooldowns)) {
+    if (v > 1) nextCooldowns[k] = v - 1
+  }
+
   const ship: ShipBattleState = {
     ...shipIn,
+    hasActed: false,
+    craftCooldowns: nextCooldowns,
     statuses: shipIn.statuses.map((s) => ({ ...s })),
   }
 
@@ -795,7 +833,7 @@ export function processEndOfTurn(
 
   let regenPct = ship.shieldRegenPercent
   if (hasStatus(ship, 'shieldHardening')) regenPct += 0.03
-  if (isPlayer && ship.isFlagship && ship.stance === 'shields') regenPct += 0.06
+  if (isPlayer && ship.stance === 'shields') regenPct += 0.06
   if (anomaly === 'mutara_nebula') regenPct *= 0.5
 
   const rawShieldRegen = Math.round(ship.maxShields * regenPct)
@@ -810,7 +848,7 @@ export function processEndOfTurn(
   }
 
   let regen = ship.reactorRegen
-  if (isPlayer && ship.isFlagship && ship.stance === 'impulse') regen += 10
+  if (isPlayer && ship.stance === 'impulse') regen += 10
   if (anomaly === 'tachyon_rift') regen += 15
   if (hasStatus(ship, 'subsystemBreach')) regen = Math.max(10, regen - 10)
   if (hasStatus(ship, 'reactorSurge')) regen += 20

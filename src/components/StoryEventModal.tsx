@@ -49,8 +49,8 @@ export function StoryEventModal({
               const cost = choice.dilithiumDelta && choice.dilithiumDelta < 0 ? -choice.dilithiumDelta : 0
               const canAfford = dilithium >= cost
               const fleetFullNote =
-                choice.recruitEscort && fleetCount >= 3
-                  ? ' (Fleet Full — grants +110 Dilithium instead)'
+                choice.recruitShipClass && fleetCount >= 6
+                  ? ' (Fleet Full — grants +120 Dilithium instead)'
                   : ''
 
               return (

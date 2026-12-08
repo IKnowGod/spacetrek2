@@ -14,13 +14,24 @@ export type EnemyShipClassId =
   | 'borg_sphere'
   | 'borg_cube'
 
-export type ShipClassId = PlayerShipClassId | EnemyShipClassId
+export type DeployableCraftId =
+  | 'aquarius_corvette'
+  | 'danube_corvette'
+  | 'prometheus_vector'
+  | 'peregrine_fighters'
+  | 'photon_bombers'
+  | 'klingon_fighters'
+  | 'borg_drones'
+
+export type ShipClassId = PlayerShipClassId | EnemyShipClassId | DeployableCraftId
+
+export type UnitRole = 'flagship' | 'capital' | 'corvette' | 'fighter' | 'bomber'
 
 export type FactionId = 'federation' | 'klingon' | 'romulan' | 'cardassian' | 'dominion' | 'borg'
 
 export type GameMode = 'campaign' | 'skirmish'
 
-export type SkirmishSize = 1 | 2 | 3
+export type SkirmishSize = 1 | 3 | 5
 
 export type SpaceBiomeId =
   | 'frontier'
@@ -42,26 +53,32 @@ export type AttackVfxType =
   | 'dual_phaser'
   | 'regen_phaser'
   | 'tachyon_drain'
+  // 8 Distinct Differentiated Missiles & Torpedoes
   | 'photon_torpedo'
   | 'quantum_torpedo'
   | 'tricobalt_torpedo'
   | 'transphasic_torpedo'
   | 'micro_torpedo_swarm'
   | 'plasma_torpedo'
-  | 'fighter_strike'
+  | 'bomber_payload'
+  | 'gravimetric_torpedo'
+  // Craft / Tactical / Alien
+  | 'fighter_strafe'
   | 'multi_vector_assault'
   | 'cloak_roll'
   | 'shield_boost'
   | 'armor_boost'
   | 'sensor_lock'
   | 'overcharge'
-  | 'saucer_separation'
+  | 'corvette_detach'
+  | 'launch_craft'
   | 'countermeasures'
   | 'disruptor_bolts'
   | 'spiral_disruptor'
   | 'polaron_beam'
   | 'borg_cutting_beam'
   | 'borg_assimilation'
+  // Captain Ultimates
   | 'ult_alpha_overload'
   | 'ult_picard_maneuver'
   | 'ult_omega_barrage'
@@ -107,8 +124,19 @@ export interface MoveDefinition {
   oneTimeUse?: boolean
   isUltimate?: boolean
   guaranteedCrit?: boolean
-  /** Hits ALL surviving enemy ships (e.g. Wide-Beam, Fighters, Ultimates) */
   aoeSplashRatio?: number
+  /** Bonus multiplier vs enemy Fighters & Bombers (anti-craft flak/intercept) */
+  antiCraftMultiplier?: number
+  /** Deploy a persistent, killable Fighter/Bomber squadron OR split off a Corvette! */
+  deployCraft?: {
+    craftId: DeployableCraftId
+    /** Cooldown turns AFTER the deployed unit is destroyed before it can be relaunched */
+    relaunchCooldownTurns: number
+    /** True if this is a one-per-battle Corvette detachment from the capital ship */
+    isCorvetteSplit?: boolean
+  }
+  /** Heal shields on friendly flagship (e.g. Support Corvette / Medic) */
+  restoreAllyFlagshipShields?: number
   shieldMultiplierOverride?: number
   armorMultiplierOverride?: number
   hullMultiplierOverride?: number
@@ -128,6 +156,7 @@ export interface MoveDefinition {
 export interface ShipClassDefinition {
   id: ShipClassId
   faction: FactionId
+  unitRole: UnitRole
   playable: boolean
   isBoss?: boolean
   name: string
@@ -143,7 +172,6 @@ export interface ShipClassDefinition {
   reactorRegen: number
   shieldRegenPercent: number
   baseEvasion: number
-  /** Multiplier on Overdrive gain (fast agile ships charge ultimates quicker for fair balance) */
   overdriveRate?: number
   moves: [MoveDefinition, MoveDefinition, MoveDefinition, MoveDefinition]
   ultimate?: MoveDefinition
@@ -192,32 +220,27 @@ export interface SectorAnomaly {
   accentClass: string
 }
 
-export type EscortRoleId = 'saber_phaser' | 'defiant_raider' | 'intrepid_medic' | 'akira_carrier'
-
-export interface EscortTemplate {
-  id: EscortRoleId
-  shipClassId: PlayerShipClassId
-  name: string
-  roleLabel: string
-  cost: number
-  description: string
-  maxShields: number
-  maxArmor: number
-  maxHull: number
-  actionMove: MoveDefinition
-  /** Optional support shield heal applied to player Flagship every turn */
-  flagshipShieldSupport?: number
-}
+export type RecruitShipKey = 'defiant' | 'sovereign' | 'intrepid' | 'akira' | 'prometheus' | 'odyssey'
 
 export interface ShipBattleState {
   uid: string
   side: 'player' | 'enemy'
-  slotIndex: number // 0 = Flagship/Center, 1 = Wingman Port, 2 = Wingman Starboard
+  slotIndex: number
   isFlagship: boolean
-  escortRole?: EscortRoleId
+  unitRole: UnitRole
   classId: ShipClassId
   faction: FactionId
   isBoss?: boolean
+  /** If launched by a carrier/capital ship, stores parent uid */
+  parentUid?: string
+  /** If this ship launched a persistent craft, track cooldown turns after craft destruction */
+  craftCooldowns: Record<string, number>
+  /** Whether this ship already split off its Corvette in this battle */
+  corvetteDetached: boolean
+  /** Per-ship turn tracking so player controls EVERY active ship! */
+  hasActed: boolean
+  /** Visual warp-in arrival timestamp */
+  warpedInAt?: number
   name: string
   registry: string
   className: string
@@ -237,7 +260,6 @@ export interface ShipBattleState {
   stance: PowerStance
   statuses: StatusEffect[]
   usedOneTimeMoves: string[]
-  saucerSeparated: boolean
   firstAttackDone: boolean
 }
 
@@ -245,8 +267,8 @@ export type MapNodeType = 'start' | 'combat' | 'event' | 'starbase' | 'elite' | 
 
 export interface CampaignNode {
   id: string
-  col: number // 0..5 (Beginning -> Middle -> Climax Boss)
-  row: number // 0..2
+  col: number
+  row: number
   type: MapNodeType
   name: string
   biome: SpaceBiomeId
@@ -274,7 +296,7 @@ export interface StoryChoice {
   dilithiumDelta?: number
   hullDeltaPct?: number
   freeUpgrade?: boolean
-  recruitEscort?: EscortRoleId
+  recruitShipClass?: PlayerShipClassId
   triggerCombat?: {
     enemies: ShipClassId[]
     biome: SpaceBiomeId
@@ -296,7 +318,6 @@ export type GameScreen = 'select' | 'map' | 'event' | 'starbase' | 'combat' | 'u
 export type TurnPhase =
   | 'player_input'
   | 'player_animating'
-  | 'wingmen_animating'
   | 'enemy_thinking'
   | 'enemy_animating'
   | 'game_over'
@@ -342,7 +363,7 @@ export interface CombatResolution {
   summaryLine: string
 }
 
-export interface ActiveVfx3D {
+export interface ActiveVfxEvent {
   id: string
   vfx: AttackVfxType
   attackerUid: string
@@ -355,12 +376,21 @@ export interface ActiveVfx3D {
   durationMs: number
 }
 
-export interface ExplosionEvent3D {
+export interface ExplosionEvent2D {
   id: string
   shipUid: string
-  intensity: 'hit' | 'heavy' | 'destroy'
+  intensity: 'hit' | 'heavy' | 'destroy' | 'warp_in' | 'detach'
   color: string
   startedAt: number
+}
+
+export interface CinematicBanner {
+  id: string
+  kind: 'warp_in' | 'warp_out' | 'reinforcement' | 'corvette_detach' | 'ultimate' | 'boss_intro' | 'victory'
+  eyebrow: string
+  title: string
+  subtitle?: string
+  accent: 'cyan' | 'amber' | 'emerald' | 'rose'
 }
 
 export interface BattleStats {

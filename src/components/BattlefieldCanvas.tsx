@@ -26,18 +26,21 @@ interface AsteroidRock {
 
 interface BattlefieldCanvasProps {
   biome?: SpaceBiomeId
+  warpActive?: boolean
   parallaxX?: number
   parallaxY?: number
 }
 
 export function BattlefieldCanvas({
   biome = 'frontier',
+  warpActive = false,
   parallaxX = 0,
   parallaxY = 0,
 }: BattlefieldCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const parallaxRef = useRef({ x: parallaxX, y: parallaxY })
   const biomeRef = useRef<SpaceBiomeId>(biome)
+  const warpRef = useRef(warpActive)
 
   useEffect(() => {
     parallaxRef.current = { x: parallaxX, y: parallaxY }
@@ -46,6 +49,10 @@ export function BattlefieldCanvas({
   useEffect(() => {
     biomeRef.current = biome
   }, [biome])
+
+  useEffect(() => {
+    warpRef.current = warpActive
+  }, [warpActive])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -326,22 +333,39 @@ export function BattlefieldCanvas({
         ctx.fillRect(0, 0, width, height)
       }
 
-      // 3. Multi-Layer Parallax Stars
+      // 3. Multi-Layer Parallax Stars (stretches into Star Trek Warp Streaks when warpActive!)
+      const warping = warpRef.current
       for (const s of stars) {
-        s.x -= s.speed * 0.65
-        s.y += s.speed * 0.32
-        if (s.x < -4) s.x = width + 4
-        if (s.y > height + 4) s.y = -4
+        const speedMult = warping ? 38 : 1
+        s.x -= s.speed * 0.65 * speedMult
+        s.y += s.speed * 0.32 * speedMult
+        if (s.x < -80) s.x = width + 40
+        if (s.y > height + 80) s.y = -40
 
         const twinkle = 0.72 + 0.28 * Math.sin(time * s.twinkleSpeed * 0.08 + s.twinklePhase)
         const sx = s.x + px * s.speed * 0.6
         const sy = s.y + py * s.speed * 0.6
 
-        ctx.globalAlpha = s.alpha * twinkle
-        ctx.fillStyle = s.hue
-        ctx.beginPath()
-        ctx.arc(sx, sy, s.size, 0, Math.PI * 2)
-        ctx.fill()
+        if (warping) {
+          const streakLen = (26 + s.speed * 130)
+          const grad = ctx.createLinearGradient(sx, sy, sx + streakLen * 0.88, sy - streakLen * 0.44)
+          grad.addColorStop(0, '#ffffff')
+          grad.addColorStop(0.45, '#38bdf8')
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)')
+          ctx.globalAlpha = Math.min(1, s.alpha + 0.25)
+          ctx.strokeStyle = grad
+          ctx.lineWidth = Math.max(1.2, s.size * 1.15)
+          ctx.beginPath()
+          ctx.moveTo(sx, sy)
+          ctx.lineTo(sx + streakLen * 0.88, sy - streakLen * 0.44)
+          ctx.stroke()
+        } else {
+          ctx.globalAlpha = s.alpha * twinkle
+          ctx.fillStyle = s.hue
+          ctx.beginPath()
+          ctx.arc(sx, sy, s.size, 0, Math.PI * 2)
+          ctx.fill()
+        }
       }
       ctx.globalAlpha = 1
 

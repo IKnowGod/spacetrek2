@@ -13,12 +13,16 @@ import {
 import { soundEngine } from './audio/soundEngine'
 import { BattleSummaryModal } from './components/BattleSummaryModal'
 import { BattlefieldCanvas } from './components/BattlefieldCanvas'
+import { CinematicOverlay } from './components/CinematicOverlay'
+import { CombatEffectsCanvas } from './components/CombatEffectsCanvas'
 import { CommandDeck } from './components/CommandDeck'
 import { FloatingCombatText } from './components/FloatingCombatText'
 import { GalaxyMapScreen } from './components/GalaxyMapScreen'
+import { ShieldBubble } from './components/ShieldBubble'
 import { ShipHud } from './components/ShipHud'
 import { ShipSelectOverlay } from './components/ShipSelectOverlay'
 import { StarbaseModal } from './components/StarbaseModal'
+import { StarshipSvg } from './components/StarshipSvg'
 import { StoryEventModal } from './components/StoryEventModal'
 import { UpgradeDraftModal } from './components/UpgradeDraftModal'
 import {
@@ -30,12 +34,12 @@ import {
   saveCareerRecord,
   SECTOR_ANOMALIES,
 } from './data/roguelite'
-import { ALL_OPPONENT_LIST, ESCORT_TEMPLATES, SHIP_CLASSES, STATUS_METADATA } from './data/ships'
+import { ALL_OPPONENT_LIST, SHIP_CLASSES } from './data/ships'
 import {
   addOrRefreshStatus,
   applyUpgradeToFlagship,
   canUseMove,
-  createEscortWingmanState,
+  createDeployedCraftState,
   createShipBattleState,
   fieldRepairFleet,
   hasStatus,
@@ -43,17 +47,16 @@ import {
   resolveMoveExecution,
 } from './engine/combatEngine'
 import { selectEnemyMove } from './engine/enemyAi'
-import { Battlefield3D, type ShipScreenCoord } from './three/Battlefield3D'
 import type {
-  ActiveVfx3D,
+  ActiveVfxEvent,
   AttackVfxType,
   BattleLogEntry,
   BattleStats,
   CampaignMap,
   CampaignNode,
   CareerRecord,
-  EscortRoleId,
-  ExplosionEvent3D,
+  CinematicBanner,
+  ExplosionEvent2D,
   FloatingTextItem,
   GameMode,
   GameScreen,
@@ -72,6 +75,27 @@ import type {
   UpgradeId,
 } from './types/game'
 
+type ShipAnimState = 'idle' | 'hit' | 'lunge' | 'evade' | 'destroyed'
+
+// Non-overlapping staggered 2.5D isometric formation coordinates supporting up to 6 ships per side!
+const PLAYER_SLOTS: Array<{ left: string; bottom: string; scale: number }> = [
+  { left: '16%', bottom: '28%', scale: 1.0 }, // 0: Flagship (Center-Mid)
+  { left: '3%', bottom: '56%', scale: 0.8 }, // 1: Port Capital (Upper-Left)
+  { left: '33%', bottom: '6%', scale: 0.8 }, // 2: Starboard Capital (Lower-Right)
+  { left: '3%', bottom: '6%', scale: 0.76 }, // 3: Reserve Capital Reinforcement (Bottom-Left)
+  { left: '35%', bottom: '49%', scale: 0.7 }, // 4: Detached Corvette / Forward Wing (Upper-Right)
+  { left: '18%', bottom: '69%', scale: 0.68 }, // 5: Secondary Fighter/Bomber Wing (Top-Center)
+]
+
+const ENEMY_SLOTS: Array<{ right: string; top: string; scale: number }> = [
+  { right: '18%', top: '26%', scale: 1.0 }, // 0: Enemy Flagship / Boss (Center-Mid)
+  { right: '35%', top: '7%', scale: 0.8 }, // 1: Upper-Left Escort
+  { right: '4%', top: '54%', scale: 0.8 }, // 2: Lower-Right Escort
+  { right: '4%', top: '7%', scale: 0.76 }, // 3: Upper-Right Flank
+  { right: '36%', top: '52%', scale: 0.7 }, // 4: Forward Fighter/Drone Wing (Lower-Left)
+  { right: '19%', top: '67%', scale: 0.68 }, // 5: Outer Wing / 6th Ship (Bottom-Center)
+]
+
 function pickRandomOpponent(excludeId: PlayerShipClassId): ShipClassId {
   const pool = ALL_OPPONENT_LIST.filter((s) => s.id !== excludeId)
   return pool[Math.floor(Math.random() * pool.length)]?.id ?? 'klingon_bop'
@@ -89,18 +113,19 @@ function getVfxTiming(vfx: AttackVfxType): { impactMs: number; totalMs: number }
     case 'tricobalt_torpedo':
     case 'transphasic_torpedo':
     case 'plasma_torpedo':
-      return { impactMs: 560, totalMs: 1000 }
+    case 'bomber_payload':
+    case 'gravimetric_torpedo':
+      return { impactMs: 560, totalMs: 980 }
     case 'photon_torpedo':
     case 'quantum_torpedo':
     case 'micro_torpedo_swarm':
-      return { impactMs: 480, totalMs: 920 }
-    case 'fighter_strike':
-      return { impactMs: 440, totalMs: 980 }
+      return { impactMs: 480, totalMs: 900 }
     case 'multi_vector_assault':
-      return { impactMs: 520, totalMs: 980 }
+      return { impactMs: 500, totalMs: 920 }
     case 'pulse_phaser':
     case 'disruptor_bolts':
-      return { impactMs: 340, totalMs: 840 }
+    case 'fighter_strafe':
+      return { impactMs: 340, totalMs: 800 }
     case 'phaser_array':
     case 'wide_phaser':
     case 'precision_lance':
@@ -111,11 +136,9 @@ function getVfxTiming(vfx: AttackVfxType): { impactMs: number; totalMs: number }
     case 'polaron_beam':
     case 'borg_cutting_beam':
     case 'borg_assimilation':
-      return { impactMs: 320, totalMs: 860 }
-    case 'sensor_lock':
-      return { impactMs: 300, totalMs: 700 }
+      return { impactMs: 320, totalMs: 820 }
     default:
-      return { impactMs: 220, totalMs: 640 }
+      return { impactMs: 220, totalMs: 620 }
   }
 }
 
@@ -129,12 +152,12 @@ export default function App() {
   const [muted, setMuted] = useState(false)
   const [career, setCareer] = useState<CareerRecord>(() => loadCareerRecord())
 
-  // Campaign & Fleet State
+  // Campaign, Economy, Reserves & Cinematics
   const [campaignMap, setCampaignMap] = useState<CampaignMap>(() => generateCampaignMap(1))
   const [activeNode, setActiveNode] = useState<CampaignNode | null>(null)
   const [activeEvent, setActiveEvent] = useState<StoryEventDefinition | null>(null)
   const [starbaseShop, setStarbaseShop] = useState<UpgradeDefinition[]>([])
-  const [dilithium, setDilithium] = useState(110)
+  const [dilithium, setDilithium] = useState(145)
   const [lastRewardDilithium, setLastRewardDilithium] = useState(0)
   const [biome, setBiome] = useState<SpaceBiomeId>('frontier')
   const [anomaly, setAnomaly] = useState<SectorAnomaly>(SECTOR_ANOMALIES.clear_space)
@@ -142,13 +165,19 @@ export default function App() {
   const [upgradeChoices, setUpgradeChoices] = useState<UpgradeDefinition[]>([])
   const [pendingBossAdvance, setPendingBossAdvance] = useState(false)
 
-  // Live 3D Fleet Combat State (Up to 3 Player Ships vs Up to 3 Enemy Ships!)
+  // Cinematic & Warp Transition State
+  const [warpActive, setWarpActive] = useState(false)
+  const [cinematic, setCinematic] = useState<CinematicBanner | null>(null)
+
+  // Live Fleet Combat State: Active Player Fleet (up to 6 units) + Warp Reserves + Enemy Armada (up to 6!)
   const [playerFleet, setPlayerFleet] = useState<ShipBattleState[]>(() => [
     createShipBattleState('sovereign', 'player', 0),
   ])
+  const [playerReserves, setPlayerReserves] = useState<ShipBattleState[]>([])
   const [enemyFleet, setEnemyFleet] = useState<ShipBattleState[]>(() => [
     createShipBattleState('klingon_bop', 'enemy', 0),
   ])
+  const [activePlayerUid, setActivePlayerUid] = useState<string>('')
   const [lockedEnemyUid, setLockedEnemyUid] = useState<string | null>(null)
   const [enemyIntents, setEnemyIntents] = useState<Record<string, MoveDefinition | null>>({})
 
@@ -156,13 +185,11 @@ export default function App() {
   const [phase, setPhase] = useState<TurnPhase>('player_input')
   const [logs, setLogs] = useState<BattleLogEntry[]>([])
   const [floatingTexts, setFloatingTexts] = useState<FloatingTextItem[]>([])
-  const [activeVfx, setActiveVfx] = useState<ActiveVfx3D | null>(null)
-  const [explosions, setExplosions] = useState<ExplosionEvent3D[]>([])
+  const [activeVfx, setActiveVfx] = useState<ActiveVfxEvent | null>(null)
+  const [explosions, setExplosions] = useState<ExplosionEvent2D[]>([])
   const [shieldFlashMap, setShieldFlashMap] = useState<Record<string, number>>({})
-  const [shipAnimMap, setShipAnimMap] = useState<
-    Record<string, { type: 'hit' | 'lunge' | 'evade' | 'destroyed'; at: number }>
-  >({})
-  const [screenCoords, setScreenCoords] = useState<Record<string, ShipScreenCoord>>({})
+  const [shipAnimMap, setShipAnimMap] = useState<Record<string, ShipAnimState>>({})
+  const [screenShake, setScreenShake] = useState<'none' | 'light' | 'heavy'>('none')
   const [parallax, setParallax] = useState({ x: 0, y: 0 })
 
   const [stats, setStats] = useState<BattleStats>({
@@ -182,9 +209,14 @@ export default function App() {
     winner: null,
   })
 
-  // Fresh refs for async fleet turn choreography
+  // DOM measurement refs for pixel-exact beam/missile origins & targets
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const shipDomRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+
   const playerFleetRef = useRef(playerFleet)
+  const playerReservesRef = useRef(playerReserves)
   const enemyFleetRef = useRef(enemyFleet)
+  const activePlayerUidRef = useRef(activePlayerUid)
   const lockedEnemyRef = useRef(lockedEnemyUid)
   const enemyIntentsRef = useRef(enemyIntents)
   const upgradesRef = useRef(upgrades)
@@ -198,39 +230,19 @@ export default function App() {
   const timersRef = useRef<number[]>([])
   const lowHullAlertedRef = useRef<Set<string>>(new Set())
 
-  useEffect(() => {
-    playerFleetRef.current = playerFleet
-  }, [playerFleet])
-  useEffect(() => {
-    enemyFleetRef.current = enemyFleet
-  }, [enemyFleet])
-  useEffect(() => {
-    lockedEnemyRef.current = lockedEnemyUid
-  }, [lockedEnemyUid])
-  useEffect(() => {
-    enemyIntentsRef.current = enemyIntents
-  }, [enemyIntents])
-  useEffect(() => {
-    upgradesRef.current = upgrades
-  }, [upgrades])
-  useEffect(() => {
-    anomalyRef.current = anomaly
-  }, [anomaly])
-  useEffect(() => {
-    modeRef.current = mode
-  }, [mode])
-  useEffect(() => {
-    activeNodeRef.current = activeNode
-  }, [activeNode])
-  useEffect(() => {
-    campaignMapRef.current = campaignMap
-  }, [campaignMap])
-  useEffect(() => {
-    statsRef.current = stats
-  }, [stats])
-  useEffect(() => {
-    turnRef.current = turn
-  }, [turn])
+  useEffect(() => { playerFleetRef.current = playerFleet }, [playerFleet])
+  useEffect(() => { playerReservesRef.current = playerReserves }, [playerReserves])
+  useEffect(() => { enemyFleetRef.current = enemyFleet }, [enemyFleet])
+  useEffect(() => { activePlayerUidRef.current = activePlayerUid }, [activePlayerUid])
+  useEffect(() => { lockedEnemyRef.current = lockedEnemyUid }, [lockedEnemyUid])
+  useEffect(() => { enemyIntentsRef.current = enemyIntents }, [enemyIntents])
+  useEffect(() => { upgradesRef.current = upgrades }, [upgrades])
+  useEffect(() => { anomalyRef.current = anomaly }, [anomaly])
+  useEffect(() => { modeRef.current = mode }, [mode])
+  useEffect(() => { activeNodeRef.current = activeNode }, [activeNode])
+  useEffect(() => { campaignMapRef.current = campaignMap }, [campaignMap])
+  useEffect(() => { statsRef.current = stats }, [stats])
+  useEffect(() => { turnRef.current = turn }, [turn])
 
   const clearScheduledTimers = useCallback(() => {
     for (const id of timersRef.current) window.clearTimeout(id)
@@ -249,6 +261,31 @@ export default function App() {
 
   useEffect(() => () => clearScheduledTimers(), [clearScheduledTimers])
 
+  const getShipCenter = useCallback((uid: string) => {
+    const stage = stageRef.current
+    const el = shipDomRefs.current.get(uid)
+    if (!stage || !el) return null
+    const sr = stage.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return {
+      x: r.left - sr.left + r.width * 0.5,
+      y: r.top - sr.top + r.height * 0.48,
+    }
+  }, [])
+
+  const showCinematic = useCallback(
+    (banner: Omit<CinematicBanner, 'id'>, durationMs = 1300, withWarpStreaks = false) => {
+      const full: CinematicBanner = { ...banner, id: `${Date.now()}-${Math.random()}` }
+      setCinematic(full)
+      if (withWarpStreaks) setWarpActive(true)
+      window.setTimeout(() => {
+        setCinematic((cur) => (cur?.id === full.id ? null : cur))
+        if (withWarpStreaks) setWarpActive(false)
+      }, durationMs)
+    },
+    []
+  )
+
   const pushLog = useCallback((text: string, tone: BattleLogEntry['tone'], turnNum?: number) => {
     const entry: BattleLogEntry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -256,44 +293,56 @@ export default function App() {
       text,
       tone,
     }
-    setLogs((prev) => [...prev.slice(-24), entry])
+    setLogs((prev) => [...prev.slice(-26), entry])
   }, [])
 
   const spawnFloating = useCallback(
-    (
-      shipUid: string,
-      text: string,
-      tone: FloatingTextItem['tone'],
-      subtext?: string,
-      offsetY = 0
-    ) => {
+    (shipUid: string, text: string, tone: FloatingTextItem['tone'], subtext?: string, offsetY = 0) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      const offsetX = Math.round((Math.random() - 0.5) * 38)
+      const offsetX = Math.round((Math.random() - 0.5) * 34)
       setFloatingTexts((prev) => [...prev, { id, shipUid, text, subtext, tone, offsetX, offsetY }])
       schedule(() => {
         setFloatingTexts((prev) => prev.filter((item) => item.id !== id))
-      }, 1450)
+      }, 1400)
+    },
+    [schedule]
+  )
+
+  const triggerShake = useCallback(
+    (intensity: 'light' | 'heavy') => {
+      setScreenShake('none')
+      requestAnimationFrame(() => setScreenShake(intensity))
+      schedule(() => setScreenShake('none'), intensity === 'heavy' ? 540 : 340)
     },
     [schedule]
   )
 
   const triggerExplosion = useCallback(
-    (shipUid: string, intensity: 'hit' | 'heavy' | 'destroy', color = '#f97316') => {
-      const ex: ExplosionEvent3D = {
+    (shipUid: string, intensity: ExplosionEvent2D['intensity'], color = '#f97316') => {
+      const ex: ExplosionEvent2D = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         shipUid,
         intensity,
         color,
         startedAt: performance.now(),
       }
-      setExplosions((prev) => [...prev.slice(-14), ex])
+      setExplosions((prev) => [...prev.slice(-18), ex])
     },
     []
   )
 
-  const triggerShipAnim = useCallback((shipUid: string, type: 'hit' | 'lunge' | 'evade' | 'destroyed') => {
-    setShipAnimMap((prev) => ({ ...prev, [shipUid]: { type, at: performance.now() } }))
-  }, [])
+  const triggerShipAnim = useCallback(
+    (shipUid: string, anim: ShipAnimState, durationMs = 520) => {
+      setShipAnimMap((prev) => ({ ...prev, [shipUid]: 'idle' }))
+      requestAnimationFrame(() => setShipAnimMap((prev) => ({ ...prev, [shipUid]: anim })))
+      if (anim !== 'destroyed') {
+        schedule(() => {
+          setShipAnimMap((prev) => (prev[shipUid] === anim ? { ...prev, [shipUid]: 'idle' } : prev))
+        }, durationMs)
+      }
+    },
+    [schedule]
+  )
 
   const flashShield = useCallback((shipUid: string) => {
     setShieldFlashMap((prev) => ({ ...prev, [shipUid]: (prev[shipUid] ?? 0) + 1 }))
@@ -305,18 +354,13 @@ export default function App() {
     if (!nextMuted) soundEngine.playUiClick(920)
   }, [])
 
-  const handleChangeStance = useCallback(
-    (stance: PowerStance) => {
-      if (phase !== 'player_input' || screen !== 'combat') return
-      const flagship = playerFleetRef.current[0]
-      if (!flagship || flagship.stance === stance) return
-      soundEngine.playPowerShift(stance)
-      const updated = playerFleetRef.current.map((s, idx) => (idx === 0 ? { ...s, stance } : s))
-      playerFleetRef.current = updated
-      setPlayerFleet(updated)
-    },
-    [phase, screen]
-  )
+  const handleSelectActivePlayerShip = useCallback((uid: string) => {
+    const found = playerFleetRef.current.find((s) => s.uid === uid && s.hull > 0)
+    if (!found) return
+    soundEngine.playUiClick(880)
+    activePlayerUidRef.current = uid
+    setActivePlayerUid(uid)
+  }, [])
 
   const handleSelectEnemy = useCallback((uid: string) => {
     const found = enemyFleetRef.current.find((e) => e.uid === uid && e.hull > 0)
@@ -325,6 +369,18 @@ export default function App() {
     lockedEnemyRef.current = uid
     setLockedEnemyUid(uid)
   }, [])
+
+  const handleChangeStance = useCallback(
+    (stance: PowerStance) => {
+      if (phase !== 'player_input' || screen !== 'combat') return
+      const curUid = activePlayerUidRef.current
+      soundEngine.playPowerShift(stance)
+      const updated = playerFleetRef.current.map((s) => (s.uid === curUid ? { ...s, stance } : s))
+      playerFleetRef.current = updated
+      setPlayerFleet(updated)
+    },
+    [phase, screen]
+  )
 
   const recordCareer = useCallback(
     (wonFight: boolean, defeatedBoss: boolean, finalScore: number, reachedSector: number, endedRun: boolean) => {
@@ -351,7 +407,7 @@ export default function App() {
       const target = pFleet.find((s) => s.isFlagship && s.hull > 0) ?? pFleet.find((s) => s.hull > 0)
       const intents: Record<string, MoveDefinition | null> = {}
       for (const e of enemies) {
-        intents[e.uid] = e.hull > 0 && target ? selectEnemyMove(e, target) : null
+        intents[e.uid] = e.hull > 0 && target ? selectEnemyMove(e, target, enemies) : null
       }
       enemyIntentsRef.current = intents
       setEnemyIntents(intents)
@@ -359,10 +415,10 @@ export default function App() {
     []
   )
 
-  // ================= LAUNCH A 3D FLEET BATTLE =================
+  // ================= LAUNCH BATTLE WITH WARP-IN CINEMATIC =================
   const launchCombatEncounter = useCallback(
     (params: {
-      pFleet: ShipBattleState[]
+      allOwnedShips: ShipBattleState[]
       enemyClasses: ShipClassId[]
       enemyScale: number
       combatBiome: SpaceBiomeId
@@ -373,32 +429,65 @@ export default function App() {
       sessionRef.current += 1
       clearScheduledTimers()
 
-      const freshPlayerFleet = params.pFleet.map((s) => ({
-        ...s,
-        shields: s.maxShields,
-        reactor: s.maxReactor,
-        statuses: [],
-        usedOneTimeMoves: [],
-        firstAttackDone: false,
-      }))
+      // First 3 owned capital ships deploy immediately; remaining ships wait in WARP RESERVES!
+      const prepared = params.allOwnedShips
+        .filter((s) => !s.parentUid && (s.isFlagship || s.hull > 0))
+        .map((s, idx) => ({
+          ...s,
+          slotIndex: idx,
+          shields: s.maxShields,
+          reactor: s.maxReactor,
+          statuses: [],
+          usedOneTimeMoves: [],
+          craftCooldowns: {},
+          corvetteDetached: false,
+          hasActed: false,
+          firstAttackDone: false,
+        }))
 
-      // Scale multi-ship enemy squadrons slightly so 3v3 stays crisp & thrilling, never sloggy
-      const multiScaleAdjust = params.enemyClasses.length >= 3 ? 0.86 : params.enemyClasses.length === 2 ? 0.92 : 1.0
-      const freshEnemyFleet = params.enemyClasses.map((cls, idx) =>
-        createShipBattleState(cls, 'enemy', idx, params.enemyScale * multiScaleAdjust)
-      )
+      const activeStart = prepared.slice(0, 3)
+      const reserveStart = prepared.slice(3)
 
-      playerFleetRef.current = freshPlayerFleet
+      const usedEnemyNames: string[] = []
+      const multiAdjust =
+        params.enemyClasses.length >= 5
+          ? 0.78
+          : params.enemyClasses.length >= 3
+            ? 0.86
+            : params.enemyClasses.length === 2
+              ? 0.92
+              : 1.0
+
+      const freshEnemyFleet = params.enemyClasses.map((cls, idx) => {
+        const ship = createShipBattleState(
+          cls,
+          'enemy',
+          idx,
+          params.enemyScale * multiAdjust,
+          [],
+          usedEnemyNames,
+          idx === 0
+        )
+        usedEnemyNames.push(ship.name)
+        return ship
+      })
+
+      playerFleetRef.current = activeStart
+      playerReservesRef.current = reserveStart
       enemyFleetRef.current = freshEnemyFleet
-      const firstTargetUid = freshEnemyFleet[0]?.uid ?? null
-      lockedEnemyRef.current = firstTargetUid
+      const firstPlayerUid = activeStart[0]?.uid ?? ''
+      const firstEnemyUid = freshEnemyFleet[0]?.uid ?? null
+      activePlayerUidRef.current = firstPlayerUid
+      lockedEnemyRef.current = firstEnemyUid
       anomalyRef.current = params.combatAnomaly
       turnRef.current = 1
       lowHullAlertedRef.current.clear()
 
-      setPlayerFleet(freshPlayerFleet)
+      setPlayerFleet(activeStart)
+      setPlayerReserves(reserveStart)
       setEnemyFleet(freshEnemyFleet)
-      setLockedEnemyUid(firstTargetUid)
+      setActivePlayerUid(firstPlayerUid)
+      setLockedEnemyUid(firstEnemyUid)
       setBiome(params.combatBiome)
       setAnomaly(params.combatAnomaly)
       setLastRewardDilithium(params.rewardDilithium)
@@ -409,28 +498,41 @@ export default function App() {
       setFloatingTexts([])
       setShieldFlashMap({})
       setShipAnimMap({})
-      computeEnemyIntents(freshEnemyFleet, freshPlayerFleet)
+      computeEnemyIntents(freshEnemyFleet, activeStart)
 
       const isBoss = freshEnemyFleet.some((e) => e.isBoss)
+      soundEngine.playWarpJump(true)
+      showCinematic(
+        {
+          kind: isBoss ? 'boss_intro' : 'warp_in',
+          eyebrow: isBoss ? 'RED ALERT — SECTOR CLIMAX' : `${BIOME_LABELS[params.combatBiome].name}`,
+          title: isBoss ? 'BORG ARMADA DETECTED' : params.title,
+          subtitle: `${activeStart.length} Active Ships${reserveStart.length > 0 ? ` (+${reserveStart.length} Warp Reserves)` : ''} vs ${freshEnemyFleet.length} Hostiles`,
+          accent: isBoss ? 'emerald' : 'cyan',
+        },
+        1350,
+        true
+      )
+
       setLogs([
         {
           id: `init-${Date.now()}`,
           turn: 1,
-          text: `${isBoss ? 'RED ALERT — BORG ARMADA! ' : ''}${params.title}: ${freshPlayerFleet.length} Federation ship${freshPlayerFleet.length > 1 ? 's' : ''} vs ${freshEnemyFleet.length} hostile${freshEnemyFleet.length > 1 ? 's' : ''}! Click any 3D enemy ship or press Tab to switch target.`,
+          text: `${params.title}: Control each Federation ship directly! Click any ship to switch helm, or click Warp In to summon Reserve ships.`,
           tone: isBoss ? 'alert' : 'system',
         },
       ])
       setScreen('combat')
     },
-    [clearScheduledTimers, computeEnemyIntents]
+    [clearScheduledTimers, computeEnemyIntents, showCinematic]
   )
 
-  // ================= START NEW CAMPAIGN OR FLEET SKIRMISH =================
+  // ================= START NEW CAMPAIGN OR ARMADA SKIRMISH =================
   const startNewRun = useCallback(() => {
-    soundEngine.playUiClick(1040)
+    soundEngine.playWarpJump(false)
     modeRef.current = mode
 
-    const flagship = createShipBattleState(selectedShipId, 'player', 0, 1, [])
+    const flagship = createShipBattleState(selectedShipId, 'player', 0, 1, [], [], true)
     const freshStats: BattleStats = {
       mode,
       sector: 1,
@@ -454,55 +556,143 @@ export default function App() {
     setPendingBossAdvance(false)
 
     if (mode === 'campaign') {
-      // Campaign starts with Flagship + 1 starter Frigate wingman OR solo? Give 1 starter wingman in Campaign so fleet action feels immediate, with 1 more open slot to recruit!
-      const starterWingman = createEscortWingmanState('saber_phaser', 1)
-      const startingFleet = [flagship, starterWingman]
-      playerFleetRef.current = startingFleet
-      setPlayerFleet(startingFleet)
-      setDilithium(120)
+      // Campaign starts with Flagship + 1 Escort + 1 Ship in Warp Reserve (3 ships total so player can test Direct Control & Warp-In right away!)
+      const secondClass: PlayerShipClassId = selectedShipId === 'defiant' ? 'intrepid' : 'defiant'
+      const reserveClass: PlayerShipClassId = selectedShipId === 'akira' ? 'sovereign' : 'akira'
+      const names = [flagship.name]
+      const escort = createShipBattleState(secondClass, 'player', 1, 1, [], names, false)
+      names.push(escort.name)
+      const reserve = createShipBattleState(reserveClass, 'player', 2, 1, [], names, false)
+
+      const startActive = [flagship, escort]
+      const startReserves = [reserve]
+      playerFleetRef.current = startActive
+      playerReservesRef.current = startReserves
+      setPlayerFleet(startActive)
+      setPlayerReserves(startReserves)
+      setDilithium(150)
 
       const map1 = generateCampaignMap(1)
       campaignMapRef.current = map1
       setCampaignMap(map1)
       setActiveNode(null)
       setBiome('frontier')
+      showCinematic(
+        {
+          kind: 'warp_out',
+          eyebrow: 'STARFLEET COMMAND ORDERS',
+          title: 'TASK FORCE LAUNCHED',
+          subtitle: 'Plot your warp course through Sector 1 to intercept the Borg Armada.',
+          accent: 'cyan',
+        },
+        1150,
+        true
+      )
       setScreen('map')
     } else {
-      // Instant 1v1 / 2v2 / 3v3 Fleet Skirmish!
-      const pFleet: ShipBattleState[] = [flagship]
-      const escortRoles: EscortRoleId[] = ['defiant_raider', 'intrepid_medic']
+      // Instant 1v1 / 3v3 / 5v5 Armada Skirmish (5v5 gives you 3 active + 2 Warp Reserves vs 5 Hostiles!)
+      const owned: ShipBattleState[] = [flagship]
+      const names = [flagship.name]
+      const extraClasses: PlayerShipClassId[] = ['defiant', 'akira', 'intrepid', 'prometheus']
       for (let i = 1; i < skirmishSize; i++) {
-        pFleet.push(createEscortWingmanState(escortRoles[(i - 1) % escortRoles.length], i))
+        const cls = extraClasses[(i - 1) % extraClasses.length]
+        const s = createShipBattleState(cls, 'player', i, 1, [], names, false)
+        names.push(s.name)
+        owned.push(s)
       }
 
       const mainOpp = opponentChoice === 'random' ? pickRandomOpponent(selectedShipId) : opponentChoice
       const enemyClasses: ShipClassId[] = [mainOpp]
-      for (let i = 1; i < skirmishSize; i++) {
-        enemyClasses.push(mainOpp === 'borg_cube' ? 'borg_sphere' : i === 1 ? 'klingon_bop' : 'cardassian_galor')
+      if (skirmishSize >= 3) {
+        enemyClasses.push(
+          mainOpp === 'borg_cube' ? 'borg_sphere' : 'klingon_bop',
+          mainOpp === 'borg_cube' ? 'borg_drones' : 'klingon_fighters'
+        )
+      }
+      if (skirmishSize >= 5) {
+        enemyClasses.push(
+          mainOpp === 'borg_cube' ? 'borg_sphere' : 'cardassian_galor',
+          mainOpp === 'borg_cube' ? 'borg_drones' : 'klingon_fighters'
+        )
       }
 
       launchCombatEncounter({
-        pFleet,
+        allOwnedShips: owned,
         enemyClasses,
         enemyScale: 1.0,
         combatBiome: skirmishBiome,
         combatAnomaly: SECTOR_ANOMALIES.clear_space,
-        title: `${skirmishSize}v${skirmishSize} Fleet Skirmish`,
+        title: `${skirmishSize}v${skirmishSize} Armada Skirmish`,
         rewardDilithium: 0,
       })
     }
-  }, [launchCombatEncounter, mode, opponentChoice, selectedShipId, skirmishBiome, skirmishSize])
+  }, [launchCombatEncounter, mode, opponentChoice, selectedShipId, showCinematic, skirmishBiome, skirmishSize])
 
-  // ================= STAR-CHART MAP NODE NAVIGATION =================
+  // ================= WARP-IN RESERVE SHIP MID-BATTLE! =================
+  const handleWarpInReserve = useCallback(
+    (reserveUid: string) => {
+      if (phase !== 'player_input' || screen !== 'combat') return
+      const resShip = playerReservesRef.current.find((r) => r.uid === reserveUid)
+      if (!resShip) return
+
+      const liveCapital = playerFleetRef.current.filter((s) => s.hull > 0 && !s.parentUid)
+      if (liveCapital.length >= 4) return
+
+      // Find an open capital slot (0..3)
+      const usedSlots = new Set(playerFleetRef.current.filter((s) => s.hull > 0).map((s) => s.slotIndex))
+      let openSlot = 3
+      for (let s = 0; s < 4; s++) {
+        if (!usedSlots.has(s)) {
+          openSlot = s
+          break
+        }
+      }
+
+      const arriving: ShipBattleState = {
+        ...resShip,
+        slotIndex: openSlot,
+        hasActed: false,
+        shields: resShip.maxShields,
+        reactor: resShip.maxReactor,
+        warpedInAt: performance.now(),
+      }
+
+      const nextActive = [...playerFleetRef.current, arriving]
+      const nextReserves = playerReservesRef.current.filter((r) => r.uid !== reserveUid)
+
+      playerFleetRef.current = nextActive
+      playerReservesRef.current = nextReserves
+      setPlayerFleet(nextActive)
+      setPlayerReserves(nextReserves)
+      activePlayerUidRef.current = arriving.uid
+      setActivePlayerUid(arriving.uid)
+
+      soundEngine.playWarpJump(true)
+      showCinematic(
+        {
+          kind: 'reinforcement',
+          eyebrow: 'TACTICAL REINFORCEMENTS',
+          title: `${arriving.name} WARPING IN!`,
+          subtitle: `${arriving.className} on station — weapons armed and ready!`,
+          accent: 'cyan',
+        },
+        1050,
+        true
+      )
+      schedule(() => triggerExplosion(arriving.uid, 'warp_in', '#38bdf8'), 80)
+      pushLog(`REINFORCEMENTS: ${arriving.name} (${arriving.className}) dropped out of warp!`, 'crit')
+    },
+    [phase, pushLog, schedule, screen, showCinematic, triggerExplosion]
+  )
+
+  // ================= STAR-CHART NAVIGATION =================
   const handleSelectMapNode = useCallback(
     (node: CampaignNode) => {
-      soundEngine.playUiClick(960)
+      soundEngine.playWarpJump(false)
       const updatedMap: CampaignMap = {
         ...campaignMapRef.current,
         currentNodeId: node.id,
-        nodes: campaignMapRef.current.nodes.map((n) =>
-          n.id === node.id ? { ...n, visited: true } : n
-        ),
+        nodes: campaignMapRef.current.nodes.map((n) => (n.id === node.id ? { ...n, visited: true } : n)),
       }
       campaignMapRef.current = updatedMap
       setCampaignMap(updatedMap)
@@ -517,41 +707,50 @@ export default function App() {
       })
 
       if (node.type === 'starbase') {
+        showCinematic(
+          { kind: 'warp_in', eyebrow: 'DOCKING CLEARANCE GRANTED', title: node.name, accent: 'emerald' },
+          900,
+          true
+        )
         setStarbaseShop(drawUpgradeChoices(upgradesRef.current, 3))
         setScreen('starbase')
         return
       }
 
       if (node.type === 'event') {
+        showCinematic(
+          { kind: 'warp_in', eyebrow: 'SUBSPACE SIGNAL INTERCEPTED', title: node.name, accent: 'cyan' },
+          850,
+          true
+        )
         setActiveEvent(getStoryEventById(node.eventId))
         setScreen('event')
         return
       }
 
-      // Combat, Elite, or Sector Boss!
+      const fullTaskForce = [...playerFleetRef.current.filter((s) => !s.parentUid), ...playerReservesRef.current]
       launchCombatEncounter({
-        pFleet: playerFleetRef.current,
+        allOwnedShips: fullTaskForce,
         enemyClasses: node.enemyRoster ?? ['klingon_bop'],
         enemyScale: node.enemyScale ?? 1.0,
         combatBiome: node.biome,
         combatAnomaly: SECTOR_ANOMALIES[node.anomaly],
         title: node.name,
-        rewardDilithium: node.rewardDilithium ?? 100,
+        rewardDilithium: node.rewardDilithium ?? 105,
       })
     },
-    [launchCombatEncounter]
+    [launchCombatEncounter, showCinematic]
   )
 
-  // ================= STORY EVENT CHOICE RESOLUTION =================
+  // ================= STORY EVENT RESOLUTION =================
   const handleResolveStoryChoice = useCallback(
     (choice: StoryChoice) => {
       soundEngine.playUpgradeInstall()
-
       let nextDilithium = dilithium + (choice.dilithiumDelta ?? 0)
-      let nextFleet = [...playerFleetRef.current]
+      let combined = [...playerFleetRef.current.filter((s) => !s.parentUid), ...playerReservesRef.current]
 
       if (choice.hullDeltaPct) {
-        nextFleet = nextFleet.map((s) => ({
+        combined = combined.map((s) => ({
           ...s,
           hull: Math.max(
             Math.round(s.maxHull * 0.15),
@@ -560,28 +759,35 @@ export default function App() {
         }))
       }
 
-      if (choice.recruitEscort) {
-        if (nextFleet.length < 3) {
-          nextFleet.push(
-            createEscortWingmanState(
-              choice.recruitEscort,
-              nextFleet.length,
-              nextFleet.map((s) => s.name)
-            )
+      if (choice.recruitShipClass) {
+        if (combined.length < 6) {
+          const newShip = createShipBattleState(
+            choice.recruitShipClass,
+            'player',
+            combined.length,
+            1,
+            [],
+            combined.map((s) => s.name),
+            false
           )
+          combined.push(newShip)
         } else {
-          nextDilithium += 110
+          nextDilithium += 120
         }
       }
 
+      const nextActive = combined.slice(0, 3)
+      const nextReserves = combined.slice(3)
       setDilithium(Math.max(0, nextDilithium))
-      playerFleetRef.current = nextFleet
-      setPlayerFleet(nextFleet)
+      playerFleetRef.current = nextActive
+      playerReservesRef.current = nextReserves
+      setPlayerFleet(nextActive)
+      setPlayerReserves(nextReserves)
       setActiveEvent(null)
 
       if (choice.triggerCombat) {
         launchCombatEncounter({
-          pFleet: nextFleet,
+          allOwnedShips: combined,
           enemyClasses: choice.triggerCombat.enemies,
           enemyScale: 0.95 + (campaignMapRef.current.sector - 1) * 0.2,
           combatBiome: choice.triggerCombat.biome,
@@ -604,39 +810,46 @@ export default function App() {
     [dilithium, launchCombatEncounter]
   )
 
-  // ================= STARBASE SHOP ACTIONS =================
-  const handleRepairFleetAtStarbase = useCallback(
+  // ================= STARBASE SHOP =================
+  const handleRepairAtStarbase = useCallback(
     (cost: number) => {
       if (dilithium < cost) return
       soundEngine.playUpgradeInstall()
       setDilithium((d) => d - cost)
-      const repaired = playerFleetRef.current.map((s) => ({
-        ...s,
-        shields: s.maxShields,
-        armor: s.maxArmor,
-        hull: s.maxHull,
-      }))
-      playerFleetRef.current = repaired
-      setPlayerFleet(repaired)
+      const heal = (arr: ShipBattleState[]) =>
+        arr.map((s) => ({ ...s, shields: s.maxShields, armor: s.maxArmor, hull: s.maxHull }))
+      const p1 = heal(playerFleetRef.current)
+      const p2 = heal(playerReservesRef.current)
+      playerFleetRef.current = p1
+      playerReservesRef.current = p2
+      setPlayerFleet(p1)
+      setPlayerReserves(p2)
     },
     [dilithium]
   )
 
   const handleRecruitAtStarbase = useCallback(
-    (roleId: EscortRoleId, cost: number) => {
-      if (dilithium < cost || playerFleetRef.current.length >= 3) return
+    (classId: PlayerShipClassId, cost: number) => {
+      const combined = [...playerFleetRef.current.filter((s) => !s.parentUid), ...playerReservesRef.current]
+      if (dilithium < cost || combined.length >= 6) return
       soundEngine.playUpgradeInstall()
       setDilithium((d) => d - cost)
-      const nextFleet = [
-        ...playerFleetRef.current,
-        createEscortWingmanState(
-          roleId,
-          playerFleetRef.current.length,
-          playerFleetRef.current.map((s) => s.name)
-        ),
-      ]
-      playerFleetRef.current = nextFleet
-      setPlayerFleet(nextFleet)
+      const commissioned = createShipBattleState(
+        classId,
+        'player',
+        combined.length,
+        1,
+        [],
+        combined.map((s) => s.name),
+        false
+      )
+      combined.push(commissioned)
+      const nextA = combined.slice(0, 3)
+      const nextR = combined.slice(3)
+      playerFleetRef.current = nextA
+      playerReservesRef.current = nextR
+      setPlayerFleet(nextA)
+      setPlayerReserves(nextR)
     },
     [dilithium]
   )
@@ -649,16 +862,16 @@ export default function App() {
       const nextUpg = [...upgradesRef.current, upgradeId]
       upgradesRef.current = nextUpg
       setUpgrades(nextUpg)
-      const updatedFleet = playerFleetRef.current.map((s, idx) =>
+      const updated = playerFleetRef.current.map((s, idx) =>
         idx === 0 ? applyUpgradeToFlagship(s, upgradeId, nextUpg) : s
       )
-      playerFleetRef.current = updatedFleet
-      setPlayerFleet(updatedFleet)
+      playerFleetRef.current = updated
+      setPlayerFleet(updated)
     },
     [dilithium]
   )
 
-  // ================= POST-COMBAT UPGRADE SELECTION =================
+  // ================= POST-COMBAT UPGRADE =================
   const handlePickPostCombatUpgrade = useCallback(
     (upgradeId: UpgradeId) => {
       soundEngine.playUpgradeInstall()
@@ -666,18 +879,20 @@ export default function App() {
       upgradesRef.current = nextUpg
       setUpgrades(nextUpg)
 
-      const updatedFleet = fieldRepairFleet(
-        playerFleetRef.current.map((s, idx) =>
-          idx === 0 ? applyUpgradeToFlagship(s, upgradeId, nextUpg) : s
-        ),
-        0.25
+      const repairedActive = fieldRepairFleet(
+        playerFleetRef.current.map((s, idx) => (idx === 0 ? applyUpgradeToFlagship(s, upgradeId, nextUpg) : s)),
+        0.28
       )
-      playerFleetRef.current = updatedFleet
-      setPlayerFleet(updatedFleet)
+      const repairedReserves = fieldRepairFleet(playerReservesRef.current, 0.35)
+      const combined = [...repairedActive, ...repairedReserves]
+
+      playerFleetRef.current = combined.slice(0, 3)
+      playerReservesRef.current = combined.slice(3)
+      setPlayerFleet(combined.slice(0, 3))
+      setPlayerReserves(combined.slice(3))
       setUpgradeChoices([])
 
       if (pendingBossAdvance) {
-        // Sector Boss defeated! Advance to next Sector Star-Chart (Endless Deep Space!)
         const nextSec = campaignMapRef.current.sector + 1
         const nextMap = generateCampaignMap(nextSec)
         campaignMapRef.current = nextMap
@@ -688,13 +903,25 @@ export default function App() {
           statsRef.current = next
           return next
         })
+        soundEngine.playWarpJump(false)
+        showCinematic(
+          {
+            kind: 'warp_out',
+            eyebrow: `SECTOR ${nextSec - 1} SECURED`,
+            title: `WARPING TO SECTOR ${nextSec}`,
+            subtitle: 'Deep Space armada scaling engaged!',
+            accent: 'cyan',
+          },
+          1200,
+          true
+        )
       }
       setScreen('map')
     },
-    [pendingBossAdvance]
+    [pendingBossAdvance, showCinematic]
   )
 
-  // ================= COMBAT END HANDLING =================
+  // ================= COMBAT END WITH VICTORY CINEMATIC =================
   const finishCombat = useCallback(
     (winner: 'player' | 'enemy') => {
       setPhase('game_over')
@@ -705,7 +932,7 @@ export default function App() {
 
       const bonusScore =
         winner === 'player'
-          ? (wasBoss ? 1400 : 450) + curSector * 200 + statsRef.current.shieldBreaks * 65
+          ? (wasBoss ? 1500 : 480) + curSector * 220 + statsRef.current.shieldBreaks * 65
           : 0
 
       const updatedStats: BattleStats = {
@@ -717,9 +944,7 @@ export default function App() {
       statsRef.current = updatedStats
       setStats(updatedStats)
 
-      if (winner === 'player' && bounty > 0) {
-        setDilithium((d) => d + bounty)
-      }
+      if (winner === 'player' && bounty > 0) setDilithium((d) => d + bounty)
 
       recordCareer(
         winner === 'player',
@@ -729,9 +954,25 @@ export default function App() {
         winner === 'enemy' || !isCampaign
       )
 
+      if (winner === 'player') {
+        soundEngine.playVictory()
+        showCinematic(
+          {
+            kind: 'victory',
+            eyebrow: wasBoss ? 'SECTOR BOSS ANNIHILATED' : 'ENGAGEMENT COMPLETE',
+            title: 'FLEET VICTORY',
+            subtitle: bounty > 0 ? `+${bounty} Dilithium Salvaged • Preparing Warp Jump` : 'All Hostile Vessels Neutralized',
+            accent: 'cyan',
+          },
+          1550,
+          true
+        )
+      } else {
+        soundEngine.playDefeat()
+      }
+
       schedule(() => {
         if (winner === 'player') {
-          soundEngine.playVictory()
           if (isCampaign) {
             setPendingBossAdvance(wasBoss || activeNodeRef.current?.type === 'boss')
             setUpgradeChoices(drawUpgradeChoices(upgradesRef.current, 3))
@@ -740,46 +981,57 @@ export default function App() {
             setScreen('summary')
           }
         } else {
-          soundEngine.playDefeat()
           setScreen('summary')
         }
-      }, 1350)
+      }, 1550)
     },
-    [lastRewardDilithium, recordCareer, schedule]
+    [lastRewardDilithium, recordCareer, schedule, showCinematic]
   )
 
-  const checkLowHullAlert = useCallback(
-    (ship: ShipBattleState) => {
-      if (ship.hull <= 0 || !ship.isFlagship) return
-      if (ship.hull / ship.maxHull <= 0.25 && !lowHullAlertedRef.current.has(ship.uid)) {
-        lowHullAlertedRef.current.add(ship.uid)
-        soundEngine.playLowHullAlert()
-        pushLog(`WARNING: ${ship.name} hull integrity critical (<25%)!`, 'alert')
-      }
-    },
-    [pushLog]
-  )
-
-  // Apply a single ship's attack (supports primary target + AoE fleet splash!)
+  // ================= EXECUTE ONE SHIP'S ACTION =================
   const executeSingleShipAction = useCallback(
-    (
-      attackerUid: string,
-      primaryTargetUid: string,
-      move: MoveDefinition,
-      onDone: () => void
-    ) => {
-      const pList = playerFleetRef.current
-      const eList = enemyFleetRef.current
-      const isPlayerAttacker = pList.some((s) => s.uid === attackerUid)
-      const attackerShip = (isPlayerAttacker ? pList : eList).find((s) => s.uid === attackerUid)
-      const defenderFleet = isPlayerAttacker ? eList : pList
+    (attackerUid: string, primaryTargetUid: string, move: MoveDefinition, onDone: () => void) => {
+      const isPlayerAttacker = playerFleetRef.current.some((s) => s.uid === attackerUid)
+      const attackerFleet = isPlayerAttacker ? playerFleetRef.current : enemyFleetRef.current
+      const defenderFleet = isPlayerAttacker ? enemyFleetRef.current : playerFleetRef.current
+
+      const attackerShip = attackerFleet.find((s) => s.uid === attackerUid && s.hull > 0)
       const primaryDefender =
         defenderFleet.find((s) => s.uid === primaryTargetUid && s.hull > 0) ??
         defenderFleet.find((s) => s.hull > 0)
 
-      if (!attackerShip || attackerShip.hull <= 0 || !primaryDefender) {
+      if (!attackerShip || !primaryDefender) {
         onDone()
         return
+      }
+
+      // Captain Ultimate Cut-In Cinematic!
+      if (move.isUltimate) {
+        showCinematic(
+          {
+            kind: 'ultimate',
+            eyebrow: `${attackerShip.name} OVERDRIVE 100%`,
+            title: move.name,
+            accent: 'amber',
+          },
+          820,
+          false
+        )
+      }
+
+      // Corvette Detach Cinematic!
+      if (move.deployCraft?.isCorvetteSplit) {
+        showCinematic(
+          {
+            kind: 'corvette_detach',
+            eyebrow: 'TACTICAL SEPARATION',
+            title: `${SHIP_CLASSES[move.deployCraft.craftId].name} DETACHED!`,
+            subtitle: 'Now directly controllable on the battlefield!',
+            accent: 'amber',
+          },
+          950,
+          false
+        )
       }
 
       const splashTargets =
@@ -788,19 +1040,14 @@ export default function App() {
           : []
       const allTargetUids = [primaryDefender.uid, ...splashTargets.map((s) => s.uid)]
 
-      // Pre-resolve primary strike so 3D VFX knows hit/crit state
       const primaryOutcome = resolveMoveExecution(attackerShip, primaryDefender, move, {
         playerUpgrades: upgradesRef.current,
         anomaly: anomalyRef.current.id,
       })
 
-      // Pre-resolve splash hits if AoE move
-      let runningAttacker = primaryOutcome.attacker
+      let runningAttacker: ShipBattleState = { ...primaryOutcome.attacker, hasActed: true }
       const defenderUpdates = new Map<string, { ship: ShipBattleState; res: typeof primaryOutcome.resolution }>()
-      defenderUpdates.set(primaryDefender.uid, {
-        ship: primaryOutcome.defender,
-        res: primaryOutcome.resolution,
-      })
+      defenderUpdates.set(primaryDefender.uid, { ship: primaryOutcome.defender, res: primaryOutcome.resolution })
 
       for (const sp of splashTargets) {
         const spOut = resolveMoveExecution(runningAttacker, sp, move, {
@@ -809,13 +1056,12 @@ export default function App() {
           damageScale: move.aoeSplashRatio,
           skipResourceSpend: true,
         })
-        runningAttacker = spOut.attacker
+        runningAttacker = { ...spOut.attacker, hasActed: true }
         defenderUpdates.set(sp.uid, { ship: spOut.defender, res: spOut.resolution })
       }
 
       const timing = getVfxTiming(move.vfx)
 
-      // Launch 3D Weapon VFX + Audio + Attacker Lunge!
       setActiveVfx({
         id: `${Date.now()}-${Math.random()}`,
         vfx: move.vfx,
@@ -829,11 +1075,8 @@ export default function App() {
         durationMs: timing.totalMs,
       })
 
-      if (move.vfx === 'cloak_roll') {
-        triggerShipAnim(attackerUid, 'evade')
-      } else if (move.baseDamage > 0) {
-        triggerShipAnim(attackerUid, 'lunge')
-      }
+      if (move.vfx === 'cloak_roll') triggerShipAnim(attackerUid, 'evade', 540)
+      else if (move.baseDamage > 0) triggerShipAnim(attackerUid, 'lunge', 420)
 
       if (move.isUltimate) {
         soundEngine.playUltimate()
@@ -847,52 +1090,74 @@ export default function App() {
         soundEngine.playBuff(move.vfx)
       }
 
-      // Impact frame!
+      // Impact Frame!
       schedule(() => {
         let killsThisHit = 0
         let totalDmgThisHit = 0
         let critsThisHit = 0
         let breaksThisHit = 0
 
-        const applyUpdate = (list: ShipBattleState[]) =>
+        const updateSide = (list: ShipBattleState[]) =>
           list.map((s) => {
             if (s.uid === attackerUid) return runningAttacker
             const upd = defenderUpdates.get(s.uid)
             return upd ? upd.ship : s
           })
 
-        let nextPFleet = applyUpdate(playerFleetRef.current)
-        let nextEFleet = applyUpdate(enemyFleetRef.current)
+        let nextPFleet = updateSide(playerFleetRef.current)
+        let nextEFleet = updateSide(enemyFleetRef.current)
 
-        // Check if Enemy Escorts just got wiped -> trigger FLANKED +20% on Enemy Flagship!
-        if (isPlayerAttacker) {
-          const hadLiveEscortBefore = enemyFleetRef.current.some((e) => !e.isFlagship && e.hull > 0)
-          const hasLiveEscortAfter = nextEFleet.some((e) => !e.isFlagship && e.hull > 0)
-          if (hadLiveEscortBefore && !hasLiveEscortAfter) {
-            nextEFleet = nextEFleet.map((e) =>
-              e.isFlagship && e.hull > 0
-                ? { ...e, statuses: addOrRefreshStatus(e.statuses, 'flanked', 99) }
-                : e
-            )
-            const boss = nextEFleet.find((e) => e.isFlagship && e.hull > 0)
-            if (boss) {
-              spawnFloating(boss.uid, 'FLANKS EXPOSED!', 'break', '+20% DAMAGE TAKEN', -30)
-              pushLog(`Escort screen eliminated — ${boss.name}'s flanks are exposed (+20% damage)!`, 'crit')
-            }
-          }
+        // Ally Flagship Shield Transfer (e.g. Support Corvettes!)
+        if (isPlayerAttacker && move.restoreAllyFlagshipShields && nextPFleet[0] && nextPFleet[0].hull > 0) {
+          const flag = nextPFleet[0]
+          const nextShld = Math.min(flag.maxShields, flag.shields + move.restoreAllyFlagshipShields)
+          const diff = Math.round(nextShld - flag.shields)
+          nextPFleet = nextPFleet.map((s, i) => (i === 0 ? { ...s, shields: nextShld } : s))
+          if (diff > 0) spawnFloating(flag.uid, `+${diff}`, 'shield', 'CORVETTE LINK', -20)
         }
 
-        playerFleetRef.current = nextPFleet
-        enemyFleetRef.current = nextEFleet
-        setPlayerFleet(nextPFleet)
-        setEnemyFleet(nextEFleet)
+        // Handle Deployable Persistent Fighters / Bombers / Corvette Splits!
+        if (move.deployCraft) {
+          const targetSideFleet = isPlayerAttacker ? nextPFleet : nextEFleet
+          const usedSlots = new Set(targetSideFleet.filter((s) => s.hull > 0).map((s) => s.slotIndex))
+          // Prefer forward craft slots 4 & 5 first!
+          const preferredSlots = [4, 5, 3, 2, 1]
+          const slot = preferredSlots.find((sl) => !usedSlots.has(sl)) ?? 4
+          const deployed = createDeployedCraftState(move.deployCraft.craftId, runningAttacker, slot)
 
-        // Process per-target feedback, explosions, and floating combat numbers
+          if (isPlayerAttacker) {
+            nextPFleet = [...nextPFleet.filter((s) => s.hull > 0 || s.isFlagship), deployed]
+          } else {
+            nextEFleet = [...nextEFleet.filter((s) => s.hull > 0 || s.isFlagship), deployed]
+          }
+          schedule(
+            () => triggerExplosion(deployed.uid, move.deployCraft?.isCorvetteSplit ? 'detach' : 'warp_in', '#38bdf8'),
+            70
+          )
+        }
+
+        // CRITICAL RULE #1: When ANY Fighter, Bomber, Corvette, or Drone is killed (hull <= 0),
+        // set relaunch cooldown on its parent carrier & permanently REMOVE the destroyed craft after explosion!
+        const setParentCooldownIfCraftDied = (fleet: ShipBattleState[], deadShip: ShipBattleState) => {
+          if (!deadShip.parentUid) return fleet
+          const parentClass = fleet.find((s) => s.uid === deadShip.parentUid)
+          if (!parentClass) return fleet
+          const launchMove = SHIP_CLASSES[parentClass.classId].moves.find(
+            (m) => m.deployCraft?.craftId === deadShip.classId
+          )
+          const cd = launchMove?.deployCraft?.relaunchCooldownTurns ?? 2
+          return fleet.map((s) =>
+            s.uid === deadShip.parentUid
+              ? { ...s, craftCooldowns: { ...s.craftCooldowns, [deadShip.classId]: cd } }
+              : s
+          )
+        }
+
         for (const [defUid, { ship: defAfter, res }] of defenderUpdates.entries()) {
           if (move.baseDamage > 0 || (move.targetStatuses && move.targetStatuses.length > 0)) {
             if (!res.hit) {
               soundEngine.playMiss()
-              triggerShipAnim(defUid, 'evade')
+              triggerShipAnim(defUid, 'evade', 500)
               spawnFloating(defUid, 'EVADED', 'miss', 'MISS')
             } else {
               totalDmgThisHit += res.totalDamage
@@ -905,15 +1170,22 @@ export default function App() {
               if (res.shieldDamage > 0) flashShield(defUid)
               if (res.armorDamage > 0 || res.hullDamage > 0) {
                 soundEngine.playHullImpact(res.isCrit, res.heavyImpact)
-                triggerShipAnim(defUid, 'hit')
+                triggerShipAnim(defUid, 'hit', 460)
                 triggerExplosion(
                   defUid,
                   res.isCrit || res.heavyImpact ? 'heavy' : 'hit',
-                  move.vfx === 'borg_cutting_beam' ? '#4ade80' : move.damageType === 'energy' ? '#38bdf8' : '#f97316'
+                  move.vfx === 'borg_cutting_beam' || move.vfx === 'gravimetric_torpedo'
+                    ? '#4ade80'
+                    : move.damageType === 'energy'
+                      ? '#38bdf8'
+                      : '#f97316'
                 )
               } else if (res.shieldDamage > 0) {
-                triggerShipAnim(defUid, 'hit')
+                triggerShipAnim(defUid, 'hit', 360)
               }
+
+              if (res.isCrit || res.heavyImpact || res.shieldBreakTriggered) triggerShake('heavy')
+              else if (res.hullDamage > 0) triggerShake('light')
 
               let yStack = -14
               if (res.shieldBreakTriggered) {
@@ -939,45 +1211,67 @@ export default function App() {
                 spawnFloating(attackerUid, `-${res.reflectedDamage}`, 'shield', 'REFLECT', -16)
               }
 
-              // Ship Destroyed Cinema Explosion!
               if (defAfter.hull <= 0) {
                 killsThisHit += 1
-                triggerShipAnim(defUid, 'destroyed')
-                triggerExplosion(defUid, 'destroy', '#f97316')
+                triggerShipAnim(defUid, 'destroyed', 1000)
+                triggerExplosion(defUid, 'destroy', defAfter.faction === 'borg' ? '#4ade80' : '#f97316')
+                triggerShake('heavy')
                 soundEngine.playShipDestroyed()
-                pushLog(`${defAfter.name} warp core breached — DESTROYED!`, 'alert')
-              } else {
-                checkLowHullAlert(defAfter)
+
+                if (defAfter.side === 'player') {
+                  nextPFleet = setParentCooldownIfCraftDied(nextPFleet, defAfter)
+                } else {
+                  nextEFleet = setParentCooldownIfCraftDied(nextEFleet, defAfter)
+                }
+
+                const isWing = defAfter.unitRole === 'fighter' || defAfter.unitRole === 'bomber'
+                pushLog(
+                  isWing
+                    ? `${defAfter.name} SHOT DOWN COMPLETELY! Must be relaunched by carrier.`
+                    : `${defAfter.name} destroyed in warp-core detonation!`,
+                  'alert'
+                )
+              } else if (defAfter.isFlagship && defAfter.hull / defAfter.maxHull <= 0.25 && !lowHullAlertedRef.current.has(defAfter.uid)) {
+                lowHullAlertedRef.current.add(defAfter.uid)
+                soundEngine.playLowHullAlert()
               }
             }
           }
         }
 
-        // Self heals & buffs callouts
+        // Check Flanking Exposure when enemy escorts all fall!
+        if (isPlayerAttacker) {
+          const hadLiveEscort = enemyFleetRef.current.some((e) => !e.isFlagship && e.hull > 0)
+          const stillLiveEscort = nextEFleet.some((e) => !e.isFlagship && e.hull > 0)
+          if (hadLiveEscort && !stillLiveEscort) {
+            nextEFleet = nextEFleet.map((e) =>
+              e.isFlagship && e.hull > 0
+                ? { ...e, statuses: addOrRefreshStatus(e.statuses, 'flanked', 99) }
+                : e
+            )
+            const boss = nextEFleet.find((e) => e.isFlagship && e.hull > 0)
+            if (boss) {
+              spawnFloating(boss.uid, 'FLANKS EXPOSED!', 'break', '+20% DAMAGE TAKEN', -28)
+              pushLog(`Enemy escort screen eliminated — ${boss.name} takes +20% Flanked damage!`, 'crit')
+            }
+          }
+        }
+
+        playerFleetRef.current = nextPFleet
+        enemyFleetRef.current = nextEFleet
+        setPlayerFleet(nextPFleet)
+        setEnemyFleet(nextEFleet)
+
         const pRes = primaryOutcome.resolution
-        let selfY = -10
-        if (pRes.shieldRestored > 0) {
-          spawnFloating(attackerUid, `+${pRes.shieldRestored}`, 'shield', 'SHLD', selfY)
-          selfY += 20
-        }
-        if (pRes.armorRestored > 0) {
-          spawnFloating(attackerUid, `+${pRes.armorRestored}`, 'armor', 'ARM', selfY)
-          selfY += 20
-        }
-        if (pRes.hullRestored > 0) {
-          spawnFloating(attackerUid, `+${pRes.hullRestored}`, 'heal', 'HULL', selfY)
-          selfY += 20
-        }
-        if (pRes.appliedSelfStatuses.length > 0) {
-          spawnFloating(attackerUid, STATUS_METADATA[pRes.appliedSelfStatuses[0]].shortLabel, 'status', undefined, selfY)
-        }
+        if (pRes.shieldRestored > 0) spawnFloating(attackerUid, `+${pRes.shieldRestored}`, 'shield', 'SHLD', -14)
+        if (pRes.armorRestored > 0) spawnFloating(attackerUid, `+${pRes.armorRestored}`, 'armor', 'ARM', 8)
+        if (pRes.hullRestored > 0) spawnFloating(attackerUid, `+${pRes.hullRestored}`, 'heal', 'HULL', 28)
 
         pushLog(
           pRes.summaryLine,
           pRes.isCrit || pRes.shieldBreakTriggered ? 'crit' : isPlayerAttacker ? 'player' : 'enemy'
         )
 
-        // Update run stats
         setStats((prev) => {
           const next: BattleStats = {
             ...prev,
@@ -993,10 +1287,10 @@ export default function App() {
           return next
         })
 
-        // Auto-retarget next live enemy if locked target just exploded
-        const curLocked = enemyFleetRef.current.find((e) => e.uid === lockedEnemyRef.current && e.hull > 0)
+        // Auto-retarget next living enemy if current locked target died
+        const curLocked = nextEFleet.find((e) => e.uid === lockedEnemyRef.current && e.hull > 0)
         if (!curLocked) {
-          const nextLive = enemyFleetRef.current.find((e) => e.hull > 0)
+          const nextLive = nextEFleet.find((e) => e.hull > 0)
           lockedEnemyRef.current = nextLive?.uid ?? null
           setLockedEnemyUid(nextLive?.uid ?? null)
         }
@@ -1004,47 +1298,59 @@ export default function App() {
 
       schedule(() => {
         setActiveVfx(null)
-        const anyEnemyAlive = enemyFleetRef.current.some((e) => e.hull > 0)
-        const flagshipAlive = playerFleetRef.current[0]?.hull > 0
+        // Permanently prune dead fighters/bombers/corvettes/ships from the active battlefield after explosion!
+        const cleanedP = playerFleetRef.current.filter((s) => s.hull > 0 || s.isFlagship)
+        const cleanedE = enemyFleetRef.current.filter((s) => s.hull > 0 || s.isFlagship)
+        playerFleetRef.current = cleanedP
+        enemyFleetRef.current = cleanedE
+        setPlayerFleet(cleanedP)
+        setEnemyFleet(cleanedE)
+
+        const anyEnemyAlive = cleanedE.some((e) => e.hull > 0)
+        const anyPlayerAlive = cleanedP.some((p) => p.hull > 0)
         if (!anyEnemyAlive) {
           finishCombat('player')
           return
         }
-        if (!flagshipAlive) {
+        if (!anyPlayerAlive) {
           finishCombat('enemy')
           return
         }
         onDone()
-      }, timing.totalMs + 70)
+      }, timing.totalMs + 140)
     },
-    [checkLowHullAlert, finishCombat, flashShield, pushLog, schedule, spawnFloating, triggerExplosion, triggerShipAnim]
+    [finishCombat, flashShield, pushLog, schedule, showCinematic, spawnFloating, triggerExplosion, triggerShake, triggerShipAnim]
   )
 
   // ================= END OF TURN TICK =================
   const concludeRound = useCallback(() => {
     const opts = { playerUpgrades: upgradesRef.current, anomaly: anomalyRef.current.id }
 
-    const nextP = playerFleetRef.current.map((s) => {
-      if (s.hull <= 0) return s
-      const r = processEndOfTurn(s, opts)
-      if (r.hullNaniteHeal > 0) spawnFloating(s.uid, `+${r.hullNaniteHeal}`, 'heal', 'NANITE', -22)
-      if (r.burnDamage > 0) spawnFloating(s.uid, `-${r.burnDamage}`, 'debuff', 'BURN')
-      return r.ship
-    })
+    const nextP = playerFleetRef.current
+      .filter((s) => s.hull > 0 || s.isFlagship)
+      .map((s) => {
+        if (s.hull <= 0) return s
+        const r = processEndOfTurn(s, opts)
+        if (r.hullNaniteHeal > 0) spawnFloating(s.uid, `+${r.hullNaniteHeal}`, 'heal', 'NANITE', -20)
+        if (r.burnDamage > 0) spawnFloating(s.uid, `-${r.burnDamage}`, 'debuff', 'BURN')
+        return r.ship
+      })
 
-    const nextE = enemyFleetRef.current.map((s) => {
-      if (s.hull <= 0) return s
-      const r = processEndOfTurn(s, opts)
-      if (r.burnDamage > 0) {
-        spawnFloating(s.uid, `-${r.burnDamage}`, 'debuff', 'BURN')
-        if (r.ship.hull <= 0) {
-          triggerShipAnim(s.uid, 'destroyed')
-          triggerExplosion(s.uid, 'destroy', '#f97316')
-          soundEngine.playShipDestroyed()
+    const nextE = enemyFleetRef.current
+      .filter((s) => s.hull > 0 || s.isFlagship)
+      .map((s) => {
+        if (s.hull <= 0) return s
+        const r = processEndOfTurn(s, opts)
+        if (r.burnDamage > 0) {
+          spawnFloating(s.uid, `-${r.burnDamage}`, 'debuff', 'BURN')
+          if (r.ship.hull <= 0) {
+            triggerShipAnim(s.uid, 'destroyed', 900)
+            triggerExplosion(s.uid, 'destroy', '#f97316')
+            soundEngine.playShipDestroyed()
+          }
         }
-      }
-      return r.ship
-    })
+        return r.ship
+      })
 
     playerFleetRef.current = nextP
     enemyFleetRef.current = nextE
@@ -1055,9 +1361,16 @@ export default function App() {
       finishCombat('player')
       return
     }
-    if (!nextP[0] || nextP[0].hull <= 0) {
+    if (!nextP.some((p) => p.hull > 0)) {
       finishCombat('enemy')
       return
+    }
+
+    // Select first ready player ship for the new turn
+    const firstReady = nextP.find((p) => p.hull > 0)
+    if (firstReady) {
+      activePlayerUidRef.current = firstReady.uid
+      setActivePlayerUid(firstReady.uid)
     }
 
     computeEnemyIntents(nextE, nextP)
@@ -1068,8 +1381,8 @@ export default function App() {
     setPhase('player_input')
   }, [computeEnemyIntents, finishCombat, spawnFloating, triggerExplosion, triggerShipAnim])
 
-  // ================= ENEMY SQUADRON SEQUENTIAL VOLLEY =================
-  const runEnemySquadronTurn = useCallback(() => {
+  // ================= ENEMY ARMADA TURN =================
+  const runEnemyArmadaTurn = useCallback(() => {
     setPhase('enemy_thinking')
     const aliveEnemies = enemyFleetRef.current.filter((e) => e.hull > 0).map((e) => e.uid)
 
@@ -1085,23 +1398,24 @@ export default function App() {
         return
       }
 
-      // Enemy picks a live player ship (72% Flagship, 28% live Escort so Escorts soak real fleet heat!)
       const livePlayers = playerFleetRef.current.filter((p) => p.hull > 0)
       if (livePlayers.length === 0) {
         finishCombat('enemy')
         return
       }
-      const escortsAlive = livePlayers.filter((p) => !p.isFlagship)
+
+      // Enemies actively target Fighters/Bombers/Corvettes/Escorts as well as Flagship!
+      const nonFlagship = livePlayers.filter((p) => !p.isFlagship)
       const targetPlayer =
-        escortsAlive.length > 0 && Math.random() < 0.3
-          ? escortsAlive[Math.floor(Math.random() * escortsAlive.length)]
+        nonFlagship.length > 0 && Math.random() < 0.45
+          ? nonFlagship[Math.floor(Math.random() * nonFlagship.length)]
           : livePlayers[0]
 
       const planned = enemyIntentsRef.current[enemyUid]
       const chosen =
-        planned && canUseMove(enemyShip, planned)
+        planned && canUseMove(enemyShip, planned, [], enemyFleetRef.current)
           ? planned
-          : selectEnemyMove(enemyShip, targetPlayer)
+          : selectEnemyMove(enemyShip, targetPlayer, enemyFleetRef.current)
 
       if (!chosen) {
         const boosted = enemyFleetRef.current.map((e) =>
@@ -1110,104 +1424,69 @@ export default function App() {
         enemyFleetRef.current = boosted
         setEnemyFleet(boosted)
         spawnFloating(enemyUid, '+30⚡', 'status', 'AUX POWER')
-        schedule(() => stepEnemy(idx + 1), 360)
+        schedule(() => stepEnemy(idx + 1), 320)
         return
       }
 
       setPhase('enemy_animating')
       executeSingleShipAction(enemyUid, targetPlayer.uid, chosen, () => {
-        schedule(() => stepEnemy(idx + 1), 160)
+        schedule(() => stepEnemy(idx + 1), 130)
       })
     }
 
-    schedule(() => stepEnemy(0), 340)
+    schedule(() => stepEnemy(0), 300)
   }, [concludeRound, executeSingleShipAction, finishCombat, schedule, spawnFloating])
 
-  // ================= PLAYER ESCORT WINGMEN VOLLEY =================
-  const runPlayerWingmenTurn = useCallback(() => {
-    const aliveWingmen = playerFleetRef.current.filter((p) => !p.isFlagship && p.hull > 0)
-    if (aliveWingmen.length === 0) {
-      runEnemySquadronTurn()
-      return
+  // After one of your ships acts, auto-select your next READY ship — or start Enemy Turn if all have acted!
+  const advanceAfterPlayerShipActed = useCallback(() => {
+    const nextReady = playerFleetRef.current.find((s) => s.hull > 0 && !s.hasActed)
+    if (nextReady) {
+      activePlayerUidRef.current = nextReady.uid
+      setActivePlayerUid(nextReady.uid)
+      setPhase('player_input')
+    } else {
+      runEnemyArmadaTurn()
     }
-    setPhase('wingmen_animating')
+  }, [runEnemyArmadaTurn])
 
-    const stepWingman = (idx: number) => {
-      if (idx >= aliveWingmen.length) {
-        runEnemySquadronTurn()
-        return
-      }
-      const wingman = playerFleetRef.current.find((p) => p.uid === aliveWingmen[idx].uid && p.hull > 0)
-      const targetEnemy =
-        enemyFleetRef.current.find((e) => e.uid === lockedEnemyRef.current && e.hull > 0) ??
-        enemyFleetRef.current.find((e) => e.hull > 0)
-
-      if (!wingman || !wingman.escortRole || !targetEnemy) {
-        stepWingman(idx + 1)
-        return
-      }
-
-      const tmpl = ESCORT_TEMPLATES[wingman.escortRole]
-      // Support wingman transfers shields to Flagship!
-      if (tmpl.flagshipShieldSupport && playerFleetRef.current[0]) {
-        const flag = playerFleetRef.current[0]
-        const before = flag.shields
-        const nextShields = Math.min(flag.maxShields, flag.shields + tmpl.flagshipShieldSupport)
-        const gained = Math.round(nextShields - before)
-        if (gained > 0) {
-          const updated = playerFleetRef.current.map((p, i) =>
-            i === 0 ? { ...p, shields: nextShields } : p
-          )
-          playerFleetRef.current = updated
-          setPlayerFleet(updated)
-          spawnFloating(flag.uid, `+${gained}`, 'shield', `${wingman.name} SUPPORT`, -24)
-        }
-      }
-
-      executeSingleShipAction(wingman.uid, targetEnemy.uid, tmpl.actionMove, () => {
-        schedule(() => stepWingman(idx + 1), 140)
-      })
-    }
-
-    schedule(() => stepWingman(0), 180)
-  }, [executeSingleShipAction, runEnemySquadronTurn, schedule, spawnFloating])
-
-  // ================= PLAYER FLAGSHIP ACTION =================
   const handlePlayerSelectMove = useCallback(
     (move: MoveDefinition) => {
       if (phase !== 'player_input' || screen !== 'combat') return
-      const flagship = playerFleetRef.current[0]
+      const activeShip =
+        playerFleetRef.current.find((s) => s.uid === activePlayerUidRef.current && s.hull > 0) ??
+        playerFleetRef.current.find((s) => s.hull > 0 && !s.hasActed)
       const targetEnemy =
         enemyFleetRef.current.find((e) => e.uid === lockedEnemyRef.current && e.hull > 0) ??
         enemyFleetRef.current.find((e) => e.hull > 0)
-      if (!flagship || !targetEnemy || !canUseMove(flagship, move, upgradesRef.current)) return
+
+      if (!activeShip || activeShip.hasActed || !targetEnemy) return
+      if (!canUseMove(activeShip, move, upgradesRef.current, playerFleetRef.current)) return
 
       soundEngine.playUiClick(move.isUltimate ? 1120 : 820)
       setPhase('player_animating')
-      executeSingleShipAction(flagship.uid, targetEnemy.uid, move, () => {
-        runPlayerWingmenTurn()
+      executeSingleShipAction(activeShip.uid, targetEnemy.uid, move, () => {
+        advanceAfterPlayerShipActed()
       })
     },
-    [executeSingleShipAction, phase, runPlayerWingmenTurn, screen]
+    [advanceAfterPlayerShipActed, executeSingleShipAction, phase, screen]
   )
 
   const handleEmergencyRecharge = useCallback(() => {
     if (phase !== 'player_input' || screen !== 'combat') return
-    const flagship = playerFleetRef.current[0]
-    if (!flagship) return
+    const cur = playerFleetRef.current.find((s) => s.uid === activePlayerUidRef.current && s.hull > 0)
+    if (!cur || cur.hasActed) return
     soundEngine.playBuff('countermeasures')
-    const updated = playerFleetRef.current.map((s, idx) =>
-      idx === 0 ? { ...s, reactor: Math.min(s.maxReactor, s.reactor + 30) } : s
+    const updated = playerFleetRef.current.map((s) =>
+      s.uid === cur.uid ? { ...s, reactor: Math.min(s.maxReactor, s.reactor + 30), hasActed: true } : s
     )
     playerFleetRef.current = updated
     setPlayerFleet(updated)
-    spawnFloating(flagship.uid, '+30⚡', 'status', 'AUX POWER')
-    pushLog(`${flagship.name} diverted auxiliary power (+30 Reactor).`, 'player')
-    setPhase('player_animating')
-    schedule(() => runPlayerWingmenTurn(), 420)
-  }, [phase, pushLog, runPlayerWingmenTurn, schedule, screen, spawnFloating])
+    spawnFloating(cur.uid, '+30⚡', 'status', 'AUX POWER')
+    pushLog(`${cur.name} diverted auxiliary power (+30 Reactor).`, 'player')
+    advanceAfterPlayerShipActed()
+  }, [advanceAfterPlayerShipActed, phase, pushLog, screen, spawnFloating])
 
-  // Keyboard bindings: 1-4 moves, 5/Space Ultimate, Q/W/E Stance, Tab cycle enemy target, M Mute
+  // Keyboard bindings: 1-4 moves, 5/Space Ultimate, Q/W/E Stance, A/D switch controlled ship, Tab switch enemy target, M Mute
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
@@ -1222,28 +1501,27 @@ export default function App() {
         e.preventDefault()
         const live = enemyFleetRef.current.filter((s) => s.hull > 0)
         if (live.length > 1) {
-          const curIdx = live.findIndex((s) => s.uid === lockedEnemyRef.current)
-          const next = live[(curIdx + 1) % live.length]
-          handleSelectEnemy(next.uid)
+          const idx = live.findIndex((s) => s.uid === lockedEnemyRef.current)
+          handleSelectEnemy(live[(idx + 1) % live.length].uid)
         }
         return
       }
-      if (key === 'q') {
-        handleChangeStance('weapons')
+      if (key === 'a' || key === 'd') {
+        const live = playerFleetRef.current.filter((s) => s.hull > 0)
+        if (live.length > 1) {
+          const idx = live.findIndex((s) => s.uid === activePlayerUidRef.current)
+          const nextIdx = (idx + (key === 'd' ? 1 : -1) + live.length) % live.length
+          handleSelectActivePlayerShip(live[nextIdx].uid)
+        }
         return
       }
-      if (key === 'w') {
-        handleChangeStance('shields')
-        return
-      }
-      if (key === 'e') {
-        handleChangeStance('impulse')
-        return
-      }
+      if (key === 'q') { handleChangeStance('weapons'); return }
+      if (key === 'w') { handleChangeStance('shields'); return }
+      if (key === 'e') { handleChangeStance('impulse'); return }
       if (key === '5' || e.code === 'Space') {
-        const flag = playerFleetRef.current[0]
-        const ult = flag ? SHIP_CLASSES[flag.classId].ultimate : undefined
-        if (flag && ult && canUseMove(flag, ult, upgradesRef.current)) {
+        const cur = playerFleetRef.current.find((s) => s.uid === activePlayerUidRef.current && s.hull > 0)
+        const ult = cur?.isFlagship ? SHIP_CLASSES[cur.classId].ultimate : undefined
+        if (cur && ult && !cur.hasActed && canUseMove(cur, ult, upgradesRef.current, playerFleetRef.current)) {
           e.preventDefault()
           handlePlayerSelectMove(ult)
         }
@@ -1251,16 +1529,16 @@ export default function App() {
       }
       const idx = Number(e.key) - 1
       if (idx >= 0 && idx < 4) {
-        const flag = playerFleetRef.current[0]
-        const move = flag ? SHIP_CLASSES[flag.classId].moves[idx] : undefined
-        if (flag && move && canUseMove(flag, move, upgradesRef.current)) {
+        const cur = playerFleetRef.current.find((s) => s.uid === activePlayerUidRef.current && s.hull > 0)
+        const move = cur ? SHIP_CLASSES[cur.classId].moves[idx] : undefined
+        if (cur && move && !cur.hasActed && canUseMove(cur, move, upgradesRef.current, playerFleetRef.current)) {
           handlePlayerSelectMove(move)
         }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleChangeStance, handlePlayerSelectMove, handleSelectEnemy, handleToggleMute, phase, screen])
+  }, [handleChangeStance, handlePlayerSelectMove, handleSelectActivePlayerShip, handleSelectEnemy, handleToggleMute, phase, screen])
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse') return
@@ -1270,17 +1548,31 @@ export default function App() {
     })
   }
 
-  const flagship = playerFleet[0]
+  const activePlayerShip =
+    playerFleet.find((s) => s.uid === activePlayerUid && s.hull > 0) ??
+    playerFleet.find((s) => s.hull > 0) ??
+    playerFleet[0]
+
   const lockedEnemy =
     enemyFleet.find((e) => e.uid === lockedEnemyUid && e.hull > 0) ??
     enemyFleet.find((e) => e.hull > 0) ??
     enemyFleet[0]
-  const flagshipDef = flagship ? SHIP_CLASSES[flagship.classId] : SHIP_CLASSES.sovereign
+
+  const activeClassDef = activePlayerShip ? SHIP_CLASSES[activePlayerShip.classId] : SHIP_CLASSES.sovereign
+
+  const getAnimClass = (uid: string, side: 'player' | 'enemy') => {
+    const a = shipAnimMap[uid] ?? 'idle'
+    if (a === 'destroyed') return 'animate-ship-destroyed'
+    if (a === 'hit') return side === 'player' ? 'animate-hit-player' : 'animate-hit-enemy'
+    if (a === 'lunge') return side === 'player' ? 'animate-lunge-player' : 'animate-lunge-enemy'
+    if (a === 'evade') return 'animate-evade'
+    return ''
+  }
 
   const eitherLowHull =
     screen === 'combat' &&
     Boolean(
-      (flagship && flagship.hull > 0 && flagship.hull / flagship.maxHull <= 0.25) ||
+      (playerFleet[0] && playerFleet[0].hull > 0 && playerFleet[0].hull / playerFleet[0].maxHull <= 0.25) ||
         (lockedEnemy && lockedEnemy.hull > 0 && lockedEnemy.hull / lockedEnemy.maxHull <= 0.25)
     )
 
@@ -1289,8 +1581,11 @@ export default function App() {
       onPointerMove={handlePointerMove}
       className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[#030712] select-none"
     >
-      {/* 6 Distinct Animated Space Biome Backgrounds */}
-      <BattlefieldCanvas biome={biome} parallaxX={parallax.x} parallaxY={parallax.y} />
+      {/* 6 Distinct Space Biomes + Live Star Trek Warp Streaks */}
+      <BattlefieldCanvas biome={biome} warpActive={warpActive} parallaxX={parallax.x} parallaxY={parallax.y} />
+
+      {/* Widescreen Star Trek Cinematics Overlay */}
+      <CinematicOverlay banner={cinematic} />
 
       {eitherLowHull && (
         <div
@@ -1299,7 +1594,7 @@ export default function App() {
         />
       )}
 
-      {/* SCREEN 1: HANGAR WITH INTERACTIVE 3D SHIP TURNTABLE */}
+      {/* SCREEN 1: HANGAR */}
       {screen === 'select' && (
         <ShipSelectOverlay
           selectedShipId={selectedShipId}
@@ -1335,7 +1630,7 @@ export default function App() {
       {screen === 'map' && (
         <GalaxyMapScreen
           map={campaignMap}
-          playerFleet={playerFleet}
+          playerFleet={[...playerFleet.filter((s) => !s.parentUid), ...playerReserves]}
           dilithium={dilithium}
           upgrades={upgrades}
           muted={muted}
@@ -1348,44 +1643,24 @@ export default function App() {
         />
       )}
 
-      {/* SCREEN 3: 3D FLEET COMBAT ARENA */}
-      {(screen === 'combat' || screen === 'upgrade' || screen === 'summary') && flagship && lockedEnemy && (
-        <div className="relative z-20 flex h-dvh w-full flex-col overflow-hidden">
-          {/* TOP HUD */}
-          <header className="relative z-30 grid grid-cols-2 sm:flex shrink-0 items-start justify-between gap-1.5 sm:gap-2 px-2 pt-2 sm:px-4 sm:pt-3">
-            {/* Left: Player Flagship HUD + Escort Wingmen Mini-Pills */}
-            <div className="flex min-w-0 flex-col gap-1 sm:w-[335px]">
-              <ShipHud
-                ship={flagship}
-                align="left"
-                isActiveTurn={phase === 'player_input'}
-                upgrades={upgrades}
-              />
-              {playerFleet.length > 1 && (
-                <div className="flex flex-wrap gap-1">
-                  {playerFleet.slice(1).map((esc) => (
-                    <div
-                      key={esc.uid}
-                      className={`glass-panel-subtle font-mono-tech flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[9px] ${
-                        esc.hull <= 0 ? 'opacity-40 line-through text-slate-500' : 'text-cyan-200'
-                      }`}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
-                      <span className="font-bold">{esc.name}</span>
-                      <span className="text-emerald-300">
-                        {esc.hull > 0 ? `${Math.ceil(esc.hull)}/${esc.maxHull}` : 'LOST'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Center Tactical Sector / Turn / Biome Pill */}
-            <div className="glass-panel hidden sm:flex shrink-0 flex-col items-center gap-1 rounded-xl px-3.5 py-1.5">
-              <div className="flex items-center gap-2">
+      {/* SCREEN 3: UP-REZZED 2.5D ISOMETRIC FLEET COMBAT ARENA */}
+      {(screen === 'combat' || screen === 'upgrade' || screen === 'summary') &&
+        activePlayerShip &&
+        lockedEnemy && (
+          <div
+            className={`relative z-20 flex h-dvh w-full flex-col overflow-hidden ${
+              screenShake === 'heavy'
+                ? 'shake-heavy'
+                : screenShake === 'light'
+                  ? 'shake-light'
+                  : ''
+            }`}
+          >
+            {/* TOP HUD */}
+            <header className="relative z-30 grid grid-cols-2 sm:flex shrink-0 items-start justify-between gap-1 sm:gap-2 px-2 pt-1.5 sm:px-4 sm:pt-3">
+              {/* Mobile-only compact utility bar (Return to Hangar, Turn/Biome, Mute) */}
+              <div className="glass-panel col-span-2 flex sm:hidden items-center justify-between rounded-lg px-2 py-1">
                 <button
-                  id="btn-back-hangar"
                   type="button"
                   title="Return to Hangar"
                   onClick={() => {
@@ -1394,246 +1669,440 @@ export default function App() {
                     soundEngine.playUiClick(640)
                     setScreen('select')
                   }}
-                  className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition"
+                  className="font-mono-tech flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <ArrowLeft className="h-3 w-3" />
+                  <span>HANGAR</span>
                 </button>
-                <span className="font-display text-xs font-extrabold tracking-[0.16em] text-slate-100">
+                <span className="font-display text-[10px] font-extrabold tracking-widest text-cyan-200">
                   {mode === 'campaign' ? `SEC ${String(campaignMap.sector).padStart(2, '0')} • ` : ''}
-                  T{String(turn).padStart(2, '0')}
+                  T{String(turn).padStart(2, '0')} • {BIOME_LABELS[biome].name}
                 </span>
                 <button
-                  id="btn-mute-combat"
                   type="button"
-                  title={muted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
+                  title={muted ? 'Unmute Audio' : 'Mute Audio'}
                   onClick={handleToggleMute}
-                  className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300 transition"
+                  className="cursor-pointer rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-cyan-300"
                 >
                   {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
               </div>
-              <span
-                className={`font-mono-tech text-[10px] font-bold tracking-widest uppercase ${
-                  phase === 'player_input'
-                    ? 'text-cyan-300'
-                    : phase === 'wingmen_animating'
-                      ? 'text-sky-300'
+
+              {/* Left: Currently Controlled Player Ship HUD */}
+              <div className="flex min-w-0 flex-col gap-1 sm:w-[335px]">
+                <ShipHud
+                  ship={activePlayerShip}
+                  align="left"
+                  isActiveTurn={phase === 'player_input' && !activePlayerShip.hasActed}
+                  upgrades={activePlayerShip.isFlagship ? upgrades : []}
+                />
+              </div>
+
+              {/* Center Sector / Turn / Biome Pill (Desktop) */}
+              <div className="glass-panel hidden sm:flex shrink-0 flex-col items-center gap-1 rounded-xl px-3.5 py-1.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    id="btn-back-hangar"
+                    type="button"
+                    title="Return to Hangar"
+                    onClick={() => {
+                      sessionRef.current += 1
+                      clearScheduledTimers()
+                      soundEngine.playUiClick(640)
+                      setScreen('select')
+                    }}
+                    className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="font-display text-xs font-extrabold tracking-[0.16em] text-slate-100">
+                    {mode === 'campaign' ? `SEC ${String(campaignMap.sector).padStart(2, '0')} • ` : ''}
+                    T{String(turn).padStart(2, '0')}
+                  </span>
+                  <button
+                    id="btn-mute-combat"
+                    type="button"
+                    title={muted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
+                    onClick={handleToggleMute}
+                    className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300 transition"
+                  >
+                    {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                <span
+                  className={`font-mono-tech text-[10px] font-bold tracking-widest uppercase ${
+                    phase === 'player_input'
+                      ? 'text-cyan-300'
                       : phase === 'enemy_thinking' || phase === 'enemy_animating'
                         ? 'text-rose-400'
                         : 'text-amber-300'
-                }`}
-              >
-                {phase === 'player_input'
-                  ? 'YOUR COMMAND'
-                  : phase === 'wingmen_animating'
-                    ? 'WINGMEN ENGAGING'
+                  }`}
+                >
+                  {phase === 'player_input'
+                    ? `HELM: ${activePlayerShip.name}`
                     : phase === 'player_animating'
-                      ? 'FIRING SALVO'
+                      ? 'ENGAGING TARGET'
                       : phase === 'enemy_thinking' || phase === 'enemy_animating'
-                        ? 'HOSTILE FLEET FIRE'
-                        : 'BATTLE ENDED'}
-              </span>
-              <span
-                title={anomaly.description}
-                className={`font-mono-tech rounded border px-2 py-0.5 text-[9px] font-bold ${
-                  anomaly.id !== 'clear_space' ? anomaly.accentClass : BIOME_LABELS[biome].badgeClass
-                }`}
-              >
-                {anomaly.id !== 'clear_space'
-                  ? `${anomaly.name}: ${anomaly.shortRule}`
-                  : BIOME_LABELS[biome].name}
-              </span>
-            </div>
+                        ? 'HOSTILE ARMADA'
+                        : 'COMBAT ENDED'}
+                </span>
+                <span
+                  title={anomaly.description}
+                  className={`font-mono-tech rounded border px-2 py-0.5 text-[9px] font-bold ${
+                    anomaly.id !== 'clear_space' ? anomaly.accentClass : BIOME_LABELS[biome].badgeClass
+                  }`}
+                >
+                  {anomaly.id !== 'clear_space'
+                    ? `${anomaly.name}: ${anomaly.shortRule}`
+                    : BIOME_LABELS[biome].name}
+                </span>
+              </div>
 
-            {/* Right: Locked Enemy Ship HUD + Clickable Enemy Squadron Target Selector Pills */}
-            <div className="flex min-w-0 flex-col items-end gap-1 sm:w-[335px]">
-              <ShipHud
-                ship={lockedEnemy}
-                align="right"
-                isActiveTurn={phase === 'enemy_thinking' || phase === 'enemy_animating'}
-              />
-              {enemyFleet.length > 1 && (
-                <div className="flex flex-wrap justify-end gap-1">
-                  {enemyFleet.map((en) => {
-                    const isLocked = en.uid === lockedEnemy.uid
-                    const dead = en.hull <= 0
-                    return (
-                      <button
-                        key={en.uid}
-                        type="button"
-                        disabled={dead}
-                        onClick={() => handleSelectEnemy(en.uid)}
-                        title="Click or press Tab to focus-fire this enemy ship"
-                        className={`font-mono-tech flex items-center gap-1 rounded-md border px-2 py-0.5 text-[9px] font-bold transition ${
-                          dead
-                            ? 'border-slate-800 bg-slate-950/60 text-slate-600 line-through cursor-not-allowed'
-                            : isLocked
-                              ? 'border-rose-400 bg-rose-950/85 text-rose-100 cursor-pointer ring-1 ring-rose-400/50'
-                              : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-rose-400/60 cursor-pointer'
-                        }`}
-                      >
-                        <Crosshair className="h-2.5 w-2.5 text-rose-400" />
-                        <span>{en.name}</span>
-                        {!dead && (
-                          <span className="text-amber-300">
-                            {Math.round((en.hull / en.maxHull) * 100)}%
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
+              {/* Right: Locked Enemy Ship HUD + Desktop Target Chips */}
+              <div className="flex min-w-0 flex-col items-end gap-1 sm:w-[335px]">
+                <ShipHud
+                  ship={lockedEnemy}
+                  align="right"
+                  isActiveTurn={phase === 'enemy_thinking' || phase === 'enemy_animating'}
+                />
+                {enemyFleet.filter((e) => e.hull > 0).length > 1 && (
+                  <div className="hidden sm:flex flex-wrap justify-end gap-1">
+                    {enemyFleet
+                      .filter((e) => e.hull > 0)
+                      .map((en) => {
+                        const isLocked = en.uid === lockedEnemy.uid
+                        return (
+                          <button
+                            key={en.uid}
+                            type="button"
+                            onClick={() => handleSelectEnemy(en.uid)}
+                            className={`font-mono-tech flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-bold transition ${
+                              isLocked
+                                ? 'border-rose-400 bg-rose-950/90 text-rose-100 ring-1 ring-rose-400/50'
+                                : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-rose-400/60'
+                            }`}
+                          >
+                            <Crosshair className="h-2.5 w-2.5 text-rose-400" />
+                            <span className="max-w-[92px] truncate">{en.name}</span>
+                            <span className="text-amber-300">{Math.round((en.hull / en.maxHull) * 100)}%</span>
+                          </button>
+                        )
+                      })}
+                  </div>
+                )}
+              </div>
+
+              {/* Mobile-only compact single-row horizontal enemy target selector */}
+              {enemyFleet.filter((e) => e.hull > 0).length > 1 && (
+                <div className="col-span-2 flex sm:hidden items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {enemyFleet
+                    .filter((e) => e.hull > 0)
+                    .map((en) => {
+                      const isLocked = en.uid === lockedEnemy.uid
+                      return (
+                        <button
+                          key={en.uid}
+                          type="button"
+                          onClick={() => handleSelectEnemy(en.uid)}
+                          className={`font-mono-tech flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-bold transition ${
+                            isLocked
+                              ? 'border-rose-400 bg-rose-950/90 text-rose-100'
+                              : 'border-slate-700 bg-slate-900/80 text-slate-300'
+                          }`}
+                        >
+                          <Crosshair className="h-2.5 w-2.5 text-rose-400" />
+                          <span className="whitespace-nowrap">{en.name}</span>
+                          <span className="text-amber-300">{Math.round((en.hull / en.maxHull) * 100)}%</span>
+                        </button>
+                      )
+                    })}
                 </div>
               )}
-            </div>
-          </header>
+            </header>
 
-          {/* CENTER REAL-TIME 3D WEBGL FLEET STAGE */}
-          <main className="relative min-h-0 flex-1 overflow-hidden">
-            <Battlefield3D
-              playerFleet={playerFleet}
-              enemyFleet={enemyFleet}
-              lockedEnemyUid={lockedEnemy.uid}
-              biome={biome}
-              activeVfx={activeVfx}
-              explosions={explosions}
-              shieldFlashMap={shieldFlashMap}
-              shipAnimMap={shipAnimMap}
-              onSelectEnemy={handleSelectEnemy}
-              onUpdateScreenCoords={setScreenCoords}
-            />
+            {/* CENTER 2.5D ISOMETRIC FLEET STAGE */}
+            <main ref={stageRef} className="relative min-h-0 flex-1 overflow-hidden">
+              <CombatEffectsCanvas
+                activeVfx={activeVfx}
+                explosions={explosions}
+                getShipCenter={getShipCenter}
+              />
 
-            {/* 3D-Projected Per-Ship Overlays (Enemy Telegraphed Intents, Borg Adaptation, Mini Fleet Bars) */}
-            <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-              {enemyFleet.map((en) => {
-                if (en.hull <= 0) return null
-                const pt = screenCoords[en.uid]
-                if (!pt) return null
-                const intent = enemyIntents[en.uid]
-                const isLocked = en.uid === lockedEnemy.uid
-                return (
-                  <div
-                    key={en.uid}
-                    style={{ left: `${pt.x}px`, top: `${pt.y}px` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2"
-                  >
-                    {/* Telegraphed Enemy Intent Pill */}
-                    {intent && phase === 'player_input' && (
-                      <div
-                        className={`font-mono-tech absolute -top-14 sm:-top-16 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[9px] font-bold shadow-lg ${
-                          intent.damageType === 'kinetic'
-                            ? 'border-rose-400/65 bg-rose-950/90 text-rose-200'
-                            : intent.damageType === 'energy'
-                              ? 'border-amber-400/65 bg-amber-950/90 text-amber-200'
-                              : 'border-cyan-400/55 bg-slate-900/90 text-cyan-200'
-                        }`}
-                      >
-                        {intent.damageType === 'kinetic' ? (
-                          <Flame className="h-2.5 w-2.5 text-rose-400" />
-                        ) : intent.damageType === 'energy' ? (
-                          <Zap className="h-2.5 w-2.5 text-amber-400" />
-                        ) : (
-                          <Shield className="h-2.5 w-2.5 text-cyan-400" />
-                        )}
-                        <span>{intent.intentTag ?? intent.name.toUpperCase()}</span>
-                      </div>
-                    )}
+              {/* ENEMY ARMADA (Up to 6 Ships — Top-Right Isometric Quadrant) */}
+              {(() => {
+                const liveEnemies = enemyFleet.filter((e) => e.hull > 0).length
+                const enemyCrowdScale = liveEnemies >= 4 ? 0.72 : liveEnemies >= 2 ? 0.86 : 1.0
+                return enemyFleet.map((en) => {
+                  if (en.hull <= 0 && shipAnimMap[en.uid] !== 'destroyed') return null
+                  const slot = ENEMY_SLOTS[en.slotIndex % ENEMY_SLOTS.length]
+                  const isLocked = en.uid === lockedEnemy.uid
+                  const intent = enemyIntents[en.uid]
+                  const effScale = slot.scale * enemyCrowdScale
+                  const sizePx = Math.round(255 * effScale)
 
-                    {/* Mini 3D Ship Health/Shield Bar when multiple ships are on screen */}
-                    {enemyFleet.length > 1 && (
-                      <div
-                        className={`mt-14 sm:mt-16 w-24 rounded-md bg-slate-950/85 px-1.5 py-0.5 border ${
-                          isLocked ? 'border-rose-400/75' : 'border-slate-700/70'
-                        }`}
-                      >
-                        <div className="font-mono-tech truncate text-center text-[8px] font-bold text-slate-200">
-                          {en.name}
-                        </div>
-                        <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
-                          <div
-                            className="h-full bg-cyan-400"
-                            style={{ width: `${(en.shields / en.maxShields) * 100}%` }}
-                          />
-                        </div>
-                        <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
-                          <div
-                            className="h-full bg-emerald-400"
-                            style={{ width: `${(en.hull / en.maxHull) * 100}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Borg Adaptation Callout */}
-                    {en.classId === 'borg_cube' &&
-                      (hasStatus(en, 'adaptedEnergy') || hasStatus(en, 'adaptedKinetic')) && (
-                        <div className="font-mono-tech mt-1 flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-400/70 bg-emerald-950/90 px-2 py-0.5 text-[9px] font-bold text-emerald-200">
-                          <AlertOctagon className="h-3 w-3 text-emerald-400" />
-                          {hasStatus(en, 'adaptedEnergy')
-                            ? 'ADAPTED: ENERGY -> USE TORPEDOES!'
-                            : 'ADAPTED: KINETIC -> USE PHASERS!'}
+                  return (
+                    <div
+                      key={en.uid}
+                      ref={(el) => {
+                        if (el) shipDomRefs.current.set(en.uid, el)
+                        else shipDomRefs.current.delete(en.uid)
+                      }}
+                      onClick={() => en.hull > 0 && handleSelectEnemy(en.uid)}
+                      style={{
+                        right: slot.right,
+                        top: slot.top,
+                        width: `clamp(${Math.round(sizePx * 0.42)}px, ${Math.round(20 * effScale)}vw, ${sizePx}px)`,
+                        zIndex: isLocked ? 22 : 12 + (en.slotIndex % 6),
+                      }}
+                      className={`absolute aspect-[420/280] transition-all duration-300 ${
+                        en.hull > 0 ? 'cursor-pointer hover:brightness-110' : 'pointer-events-none'
+                      }`}
+                    >
+                      {/* Telegraphed Enemy Intent Badge (always shown on desktop; on mobile shown for locked target) */}
+                      {intent && en.hull > 0 && phase === 'player_input' && (
+                        <div
+                          className={`font-mono-tech pointer-events-none absolute -top-3.5 left-1/2 z-30 -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[8px] font-bold shadow-lg ${
+                            isLocked ? 'flex' : 'hidden sm:flex'
+                          } ${
+                            intent.damageType === 'kinetic'
+                              ? 'border-rose-400/65 bg-rose-950/90 text-rose-200'
+                              : intent.damageType === 'energy'
+                                ? 'border-amber-400/65 bg-amber-950/90 text-amber-200'
+                                : 'border-cyan-400/55 bg-slate-900/90 text-cyan-200'
+                          }`}
+                        >
+                          {intent.damageType === 'kinetic' ? (
+                            <Flame className="h-2.5 w-2.5 text-rose-400" />
+                          ) : intent.damageType === 'energy' ? (
+                            <Zap className="h-2.5 w-2.5 text-amber-400" />
+                          ) : (
+                            <Shield className="h-2.5 w-2.5 text-cyan-400" />
+                          )}
+                          <span>{intent.intentTag ?? intent.name.toUpperCase()}</span>
                         </div>
                       )}
-                  </div>
-                )
-              })}
 
-              {/* Player Overdrive Ready Floating Badge */}
-              {flagship.overdrive >= 100 && screenCoords[flagship.uid] && (
-                <div
-                  style={{
-                    left: `${screenCoords[flagship.uid].x}px`,
-                    top: `${screenCoords[flagship.uid].y - 68}px`,
-                  }}
-                  className="font-mono-tech absolute -translate-x-1/2 flex items-center gap-1 whitespace-nowrap rounded-full border border-yellow-300/75 bg-amber-950/90 px-2.5 py-0.5 text-[9px] font-extrabold text-yellow-200 animate-pulse"
-                >
-                  <Sparkles className="h-3 w-3 text-yellow-300" />
-                  OVERDRIVE 100% READY [5]
-                </div>
-              )}
-            </div>
+                      <div className={`relative h-full w-full ${shipAnimMap[en.uid] === 'destroyed' ? '' : 'animate-ship-bob-enemy'}`}>
+                        <div
+                          className={`relative h-full w-full ${getAnimClass(en.uid, 'enemy')} ${
+                            hasStatus(en, 'cloakAmbush') ? 'animate-cloaked' : ''
+                          }`}
+                        >
+                          {isLocked && en.hull > 0 && (
+                            <svg
+                              viewBox="0 0 220 220"
+                              className="animate-reticle-spin pointer-events-none absolute inset-[-8%] h-[116%] w-[116%] opacity-80"
+                              aria-hidden="true"
+                            >
+                              <circle cx="110" cy="110" r="88" fill="none" stroke="#ef4444" strokeWidth="1.8" strokeDasharray="16 12" />
+                            </svg>
+                          )}
+                          <StarshipSvg
+                            classId={en.classId}
+                            facing="down-left"
+                            hullRatio={en.hull / en.maxHull}
+                            overcharged={hasStatus(en, 'weaponOvercharge')}
+                            reinforced={hasStatus(en, 'reinforcedHull')}
+                          />
+                          <ShieldBubble
+                            shieldRatio={en.maxShields > 0 ? en.shields / en.maxShields : 0}
+                            side="enemy"
+                            faction={en.faction}
+                            hitTrigger={shieldFlashMap[en.uid] ?? 0}
+                            hardened={hasStatus(en, 'shieldHardening')}
+                          />
+                        </div>
+                      </div>
 
-            {/* Live 3D-Projected Floating Combat Text */}
-            <FloatingCombatText items={floatingTexts} coords={screenCoords} />
-          </main>
+                      {/* Compact HP/Shield Bar Under Each Enemy Unit */}
+                      {en.hull > 0 && (
+                        <div
+                          className={`pointer-events-none absolute -bottom-2 left-1/2 z-20 -translate-x-1/2 w-[78px] sm:w-24 rounded bg-slate-950/90 px-1.5 py-0.5 border ${
+                            isLocked ? 'border-rose-400' : 'border-slate-700/75'
+                          }`}
+                        >
+                          <div className="font-mono-tech truncate text-center text-[7px] sm:text-[8px] font-bold text-slate-200">
+                            {en.name}
+                          </div>
+                          <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div className="h-full bg-cyan-400" style={{ width: `${(en.shields / en.maxShields) * 100}%` }} />
+                          </div>
+                          <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div className="h-full bg-emerald-400" style={{ width: `${(en.hull / en.maxHull) * 100}%` }} />
+                          </div>
+                        </div>
+                      )}
 
-          {/* BOTTOM COMMAND DECK */}
-          <CommandDeck
-            player={flagship}
-            moves={flagshipDef.moves}
-            ultimate={flagshipDef.ultimate}
-            upgrades={upgrades}
-            disabled={phase !== 'player_input' || screen !== 'combat'}
-            logs={logs}
-            onSelectMove={handlePlayerSelectMove}
-            onChangeStance={handleChangeStance}
-            onEmergencyRecharge={handleEmergencyRecharge}
-          />
-        </div>
-      )}
+                      {/* Borg Adaptation Callout */}
+                      {en.classId === 'borg_cube' &&
+                        (hasStatus(en, 'adaptedEnergy') || hasStatus(en, 'adaptedKinetic')) &&
+                        en.hull > 0 && (
+                          <div className="font-mono-tech pointer-events-none absolute -bottom-8 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-400/75 bg-emerald-950/95 px-2 py-0.5 text-[8px] font-bold text-emerald-200">
+                            <AlertOctagon className="h-2.5 w-2.5 text-emerald-400" />
+                            {hasStatus(en, 'adaptedEnergy') ? 'ADAPTED: ENG → USE MISSILES!' : 'ADAPTED: KIN → USE PHASERS!'}
+                          </div>
+                        )}
 
-      {/* STORY EVENT MODAL (CAMPAIGN MIDDLE!) */}
+                      <FloatingCombatText items={floatingTexts} shipUid={en.uid} />
+                    </div>
+                  )
+                })
+              })()}
+
+              {/* PLAYER ACTIVE TASK FORCE (Up to 6 Controllable Ships, Corvettes & Squadrons — Bottom-Left Quadrant) */}
+              {(() => {
+                const livePlayers = playerFleet.filter((p) => p.hull > 0).length
+                const playerCrowdScale = livePlayers >= 4 ? 0.72 : livePlayers >= 2 ? 0.86 : 1.0
+                return playerFleet.map((p) => {
+                  if (p.hull <= 0 && shipAnimMap[p.uid] !== 'destroyed') return null
+                  const slot = PLAYER_SLOTS[p.slotIndex % PLAYER_SLOTS.length]
+                  const isSelected = p.uid === activePlayerShip.uid
+                  const effScale = slot.scale * playerCrowdScale
+                  const sizePx = Math.round(268 * effScale)
+
+                  return (
+                    <div
+                      key={p.uid}
+                      ref={(el) => {
+                        if (el) shipDomRefs.current.set(p.uid, el)
+                        else shipDomRefs.current.delete(p.uid)
+                      }}
+                      onClick={() => p.hull > 0 && handleSelectActivePlayerShip(p.uid)}
+                      style={{
+                        left: slot.left,
+                        bottom: slot.bottom,
+                        width: `clamp(${Math.round(sizePx * 0.42)}px, ${Math.round(21 * effScale)}vw, ${sizePx}px)`,
+                        zIndex: isSelected ? 22 : 12 + (p.slotIndex % 6),
+                      }}
+                      className={`absolute aspect-[420/280] transition-all duration-300 ${
+                        p.hull > 0 ? 'cursor-pointer hover:brightness-110' : 'pointer-events-none'
+                      }`}
+                    >
+                      {/* Direct Helm Control Status Tag (always shown on desktop; on mobile shown for active helm) */}
+                      {p.hull > 0 && phase === 'player_input' && (
+                        <div
+                          className={`font-mono-tech pointer-events-none absolute -top-3 left-1/2 z-30 -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[8px] font-bold ${
+                            isSelected ? 'flex' : 'hidden sm:flex'
+                          } ${
+                            isSelected
+                              ? 'border-cyan-300 bg-cyan-950/95 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.6)]'
+                              : p.hasActed
+                                ? 'border-slate-700 bg-slate-950/80 text-slate-500'
+                                : 'border-cyan-500/60 bg-slate-900/90 text-cyan-300 animate-pulse'
+                          }`}
+                        >
+                          {isSelected && <Sparkles className="h-2.5 w-2.5 text-cyan-300" />}
+                          <span>{isSelected ? 'HELM ACTIVE' : p.hasActed ? 'ACTED' : 'READY'}</span>
+                        </div>
+                      )}
+
+                      <div className={`relative h-full w-full ${shipAnimMap[p.uid] === 'destroyed' ? '' : 'animate-ship-bob-player'}`}>
+                        <div
+                          className={`relative h-full w-full ${getAnimClass(p.uid, 'player')} ${
+                            hasStatus(p, 'cloakAmbush') ? 'animate-cloaked' : ''
+                          }`}
+                        >
+                          {isSelected && p.hull > 0 && (
+                            <svg
+                              viewBox="0 0 220 220"
+                              className="pointer-events-none absolute inset-[-8%] h-[116%] w-[116%] opacity-75"
+                              aria-hidden="true"
+                            >
+                              <circle cx="110" cy="110" r="90" fill="none" stroke="#22d3ee" strokeWidth="1.6" strokeDasharray="10 8" />
+                            </svg>
+                          )}
+                          <StarshipSvg
+                            classId={p.classId}
+                            facing="up-right"
+                            hullRatio={p.hull / p.maxHull}
+                            overcharged={hasStatus(p, 'weaponOvercharge') || p.stance === 'weapons'}
+                            reinforced={hasStatus(p, 'reinforcedHull')}
+                            corvetteDetached={p.corvetteDetached}
+                          />
+                          <ShieldBubble
+                            shieldRatio={p.maxShields > 0 ? p.shields / p.maxShields : 0}
+                            side="player"
+                            faction={p.faction}
+                            hitTrigger={shieldFlashMap[p.uid] ?? 0}
+                            hardened={hasStatus(p, 'shieldHardening') || p.stance === 'shields'}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Mini Bar for each Federation ship */}
+                      {p.hull > 0 && playerFleet.length > 1 && (
+                        <div
+                          className={`pointer-events-none absolute -bottom-2 left-1/2 z-20 -translate-x-1/2 w-[78px] sm:w-24 rounded bg-slate-950/90 px-1.5 py-0.5 border ${
+                            isSelected ? 'border-cyan-400' : 'border-slate-700/75'
+                          }`}
+                        >
+                          <div className="font-mono-tech truncate text-center text-[7px] sm:text-[8px] font-bold text-cyan-100">
+                            {p.name}
+                          </div>
+                          <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div className="h-full bg-cyan-400" style={{ width: `${(p.shields / p.maxShields) * 100}%` }} />
+                          </div>
+                          <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div className="h-full bg-emerald-400" style={{ width: `${(p.hull / p.maxHull) * 100}%` }} />
+                          </div>
+                        </div>
+                      )}
+
+                      <FloatingCombatText items={floatingTexts} shipUid={p.uid} />
+                    </div>
+                  )
+                })
+              })()}
+            </main>
+
+            {/* BOTTOM COMMAND DECK (Direct Per-Ship Helm Control + Reserve Warp-In!) */}
+            <CommandDeck
+              activeShip={activePlayerShip}
+              playerFleet={playerFleet}
+              playerReserves={playerReserves}
+              moves={activeClassDef.moves}
+              ultimate={activeClassDef.ultimate}
+              upgrades={upgrades}
+              disabled={phase !== 'player_input' || screen !== 'combat'}
+              logs={logs}
+              onSelectShip={handleSelectActivePlayerShip}
+              onSelectMove={handlePlayerSelectMove}
+              onChangeStance={handleChangeStance}
+              onWarpInReserve={handleWarpInReserve}
+              onEndTurn={() => {
+                if (phase !== 'player_input') return
+                soundEngine.playUiClick(720)
+                runEnemyArmadaTurn()
+              }}
+              onEmergencyRecharge={handleEmergencyRecharge}
+            />
+          </div>
+        )}
+
+      {/* STORY EVENT MODAL */}
       {screen === 'event' && activeEvent && (
         <StoryEventModal
           event={activeEvent}
           dilithium={dilithium}
-          fleetCount={playerFleet.length}
+          fleetCount={playerFleet.filter((s) => !s.parentUid).length + playerReserves.length}
           onResolveChoice={handleResolveStoryChoice}
         />
       )}
 
-      {/* FEDERATION STARBASE SPACEDOCK MODAL */}
+      {/* STARBASE SPACEDOCK MODAL */}
       {screen === 'starbase' && (
         <StarbaseModal
           stationName={activeNode?.name ?? 'Federation Starbase'}
           dilithium={dilithium}
-          playerFleet={playerFleet}
+          totalFleet={[...playerFleet.filter((s) => !s.parentUid), ...playerReserves]}
           ownedUpgrades={upgrades}
           shopUpgrades={starbaseShop}
-          onRepairFleet={handleRepairFleetAtStarbase}
-          onRecruitEscort={handleRecruitAtStarbase}
+          onRepairFleet={handleRepairAtStarbase}
+          onRecruitShip={handleRecruitAtStarbase}
           onBuyUpgrade={handleBuyUpgradeAtStarbase}
           onDepart={() => {
-            soundEngine.playUiClick(820)
+            soundEngine.playWarpJump(false)
+            showCinematic({ kind: 'warp_out', eyebrow: 'DEPARTING SPACEDOCK', title: 'ENGAGING WARP DRIVE', accent: 'cyan' }, 750, true)
             setScreen('map')
           }}
         />
@@ -1646,7 +2115,7 @@ export default function App() {
           subtitle={
             pendingBossAdvance
               ? 'Preparing Warp Jump to Next Deep Space Sector'
-              : 'Hostile Fleet Neutralized • Field Repair Complete'
+              : 'Hostile Armada Neutralized • Field Repair Complete'
           }
           dilithiumEarned={lastRewardDilithium}
           choices={upgradeChoices}
@@ -1655,12 +2124,12 @@ export default function App() {
       )}
 
       {/* DEBRIEF SUMMARY MODAL */}
-      {screen === 'summary' && flagship && (
+      {screen === 'summary' && playerFleet[0] && (
         <BattleSummaryModal
           stats={stats}
           career={career}
           upgrades={upgrades}
-          flagship={flagship}
+          flagship={playerFleet[0]}
           onPlayAgain={startNewRun}
           onChangeShip={() => {
             soundEngine.playUiClick(760)

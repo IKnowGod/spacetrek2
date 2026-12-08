@@ -101,7 +101,7 @@ export function GalaxyMapScreen({
                 HULL {Math.ceil(flagship.hull)}/{flagship.maxHull}
               </span>
               <span className="font-mono-tech hidden sm:inline text-[11px] text-cyan-300">
-                • FLEET {playerFleet.length}/3
+                • FLEET {playerFleet.length}/6
               </span>
             </div>
           )}
