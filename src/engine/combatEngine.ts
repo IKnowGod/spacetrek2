@@ -580,7 +580,11 @@ export function resolveMoveExecution(
 
   // Accuracy vs Evasion
   const isTargetCraft = defender.unitRole === 'fighter' || defender.unitRole === 'bomber'
-  const defenderEvasion = getEffectiveEvasion(defender, anomaly, options?.defenderFormation)
+  let defenderEvasion = getEffectiveEvasion(defender, anomaly, options?.defenderFormation)
+  // Small fighters & bombers naturally dodge slow heavy capital torpedoes unless countered by Anti-Fighter weapons!
+  if (isTargetCraft && !(move.antiCraftMultiplier && move.antiCraftMultiplier > 1)) {
+    defenderEvasion = Math.min(78, defenderEvasion + (move.damageType === 'kinetic' ? 22 : 14))
+  }
   let accuracyBonus = hasStatus(attacker, 'targetLock') ? 22 : 0
   if (isTargetCraft && move.antiCraftMultiplier && move.antiCraftMultiplier > 1) {
     accuracyBonus += 24
@@ -906,11 +910,11 @@ export function resolveMoveExecution(
 
   const riftMult = anomaly === 'tachyon_rift' ? 1.25 : 1.0
   if (attackerIsPlayer && attacker.isFlagship && !move.isUltimate && !options?.skipResourceSpend) {
-    overdriveGainedAttacker += Math.round((13 + Math.min(18, totalDamage * 0.1)) * riftMult * attacker.overdriveRate)
+    overdriveGainedAttacker += Math.round((18 + Math.min(24, totalDamage * 0.13)) * riftMult * attacker.overdriveRate)
     attacker.overdrive = Math.min(100, attacker.overdrive + overdriveGainedAttacker)
   }
   if (defenderIsPlayer && defender.isFlagship && totalDamage > 0) {
-    overdriveGainedDefender += Math.round((11 + Math.min(16, totalDamage * 0.1)) * riftMult * defender.overdriveRate)
+    overdriveGainedDefender += Math.round((15 + Math.min(21, totalDamage * 0.12)) * riftMult * defender.overdriveRate)
     defender.overdrive = Math.min(100, defender.overdrive + overdriveGainedDefender)
   }
 

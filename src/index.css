@@ -203,6 +203,116 @@
   92% { opacity: 0.35; }
 }
 
+@keyframes hangar-launch-player {
+  0% {
+    transform: translate3d(-44px, 24px, 0) scale(0.35);
+    opacity: 0;
+    filter: brightness(2.0);
+  }
+  45% {
+    transform: translate3d(-12px, 6px, 0) scale(0.82);
+    opacity: 1;
+    filter: brightness(1.3);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+@keyframes hangar-launch-enemy {
+  0% {
+    transform: translate3d(44px, -24px, 0) scale(0.35);
+    opacity: 0;
+    filter: brightness(2.0);
+  }
+  45% {
+    transform: translate3d(12px, -6px, 0) scale(0.82);
+    opacity: 1;
+    filter: brightness(1.3);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+/* Homeworld-style vertical hyperspace window emergence! */
+@keyframes homeworld-emerge {
+  0% {
+    clip-path: inset(0 0 0 100%);
+    transform: translate3d(38px, -12px, 0) scale(0.95);
+    filter: brightness(2.6) drop-shadow(0 0 22px #fbbf24);
+  }
+  65% {
+    clip-path: inset(0 0 0 0%);
+    transform: translate3d(4px, -2px, 0) scale(1.01);
+    filter: brightness(1.4) drop-shadow(0 0 12px #f59e0b);
+  }
+  100% {
+    clip-path: inset(0 0 0 0%);
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: brightness(1);
+  }
+}
+
+/* Klingon / Romulan tactical decloak refraction materialize! */
+@keyframes decloak-emerge {
+  0% {
+    opacity: 0;
+    filter: blur(8px) hue-rotate(60deg) brightness(2.4);
+    transform: scale(0.92);
+  }
+  45% {
+    opacity: 0.65;
+    filter: blur(2px) hue-rotate(25deg) brightness(1.6) drop-shadow(0 0 18px #34d399);
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+    transform: scale(1);
+  }
+}
+
+/* Dedicated Corvette Undocking Cinematic separation trajectory */
+@keyframes corvette-undock-slide {
+  0% {
+    transform: translate3d(-42px, 16px, 0) scale(0.52);
+    opacity: 0;
+    filter: brightness(2.2);
+  }
+  25% {
+    transform: translate3d(-18px, 12px, 0) scale(0.75);
+    opacity: 1;
+    filter: brightness(1.5) drop-shadow(0 0 16px #38bdf8);
+  }
+  100% {
+    transform: translate3d(64px, -22px, 0) scale(1.04);
+    opacity: 1;
+    filter: brightness(1.1) drop-shadow(0 0 12px #38bdf8);
+  }
+}
+
+@keyframes panic-flee {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  30% {
+    transform: translate3d(-18px, 12px, 0) rotate(-14deg) scale(0.95);
+    opacity: 0.9;
+    filter: brightness(2.0);
+  }
+  100% {
+    transform: translate3d(-240px, 130px, 0) scaleX(2.2) scaleY(0.35);
+    opacity: 0;
+    filter: brightness(4.0) drop-shadow(0 0 24px #38bdf8);
+  }
+}
+
 .animate-hit-player {
   animation: ship-hit-recoil-player 480ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -226,6 +336,24 @@
 }
 .animate-warp-in-enemy {
   animation: warp-in-enemy 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.animate-hangar-launch-player {
+  animation: hangar-launch-player 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-hangar-launch-enemy {
+  animation: hangar-launch-enemy 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-homeworld-emerge {
+  animation: homeworld-emerge 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-decloak-emerge {
+  animation: decloak-emerge 860ms ease-out forwards;
+}
+.animate-corvette-undock {
+  animation: corvette-undock-slide 1250ms cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+.animate-panic-flee {
+  animation: panic-flee 850ms ease-in forwards;
 }
 .animate-warp-flyby {
   animation: warp-flyby 1550ms cubic-bezier(0.25, 0.85, 0.35, 1) forwards;

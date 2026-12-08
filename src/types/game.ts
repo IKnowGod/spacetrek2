@@ -342,9 +342,19 @@ export interface CampaignMap {
 }
 
 export interface CampaignStoryState {
-  threatLevel: number // 0..100: raises enemy fleet combat readiness & armor
+  threatLevel: number // 0..100: raises enemy fleet combat readiness & reinforcement chance
   fleetMorale: number // 0..100: boosts fleet crit & repair efficiency
   storyFlags: string[] // persistent story outcomes carrying across Acts I-III
+  /** Strategic mid-game milestones completed in current sector */
+  completedObjectives: string[]
+}
+
+export interface IncomingReinforcement {
+  classId: ShipClassId
+  faction: FactionId
+  shipName: string
+  className: string
+  turnsRemaining: number
 }
 
 export interface StoryChoice {
@@ -450,6 +460,12 @@ export interface ActiveVfxEvent {
   durationMs: number
 }
 
+export type FactionWarpStyle =
+  | 'starfleet_streak'
+  | 'homeworld_window'
+  | 'decloak_ripple'
+  | 'borg_conduit'
+
 export interface ExplosionEvent2D {
   id: string
   shipUid: string
@@ -457,6 +473,7 @@ export interface ExplosionEvent2D {
   x?: number
   y?: number
   intensity: 'hit' | 'heavy' | 'destroy' | 'warp_in' | 'detach'
+  warpStyle?: FactionWarpStyle
   color: string
   startedAt: number
 }
@@ -470,6 +487,8 @@ export interface CinematicBanner {
     | 'warp_out'
     | 'reinforcement'
     | 'corvette_detach'
+    | 'corvette_undock'
+    | 'retreat'
     | 'ultimate'
     | 'boss_intro'
     | 'ship_breach'
@@ -484,6 +503,9 @@ export interface CinematicBanner {
   stardate?: string
   consequenceHint?: string
   fleetPreviewClasses?: ShipClassId[]
+  /** Dedicated Corvette Undocking cinematic visual pair */
+  motherClassId?: ShipClassId
+  corvetteClassId?: ShipClassId
   /** True for interactive story/boss cutscenes the player clicks Continue or presses Space to advance */
   interactive?: boolean
   accent: 'cyan' | 'amber' | 'emerald' | 'rose'

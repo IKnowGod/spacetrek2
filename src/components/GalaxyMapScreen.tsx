@@ -50,7 +50,14 @@ export function GalaxyMapScreen({
   onAbandonRun,
 }: GalaxyMapScreenProps) {
   const currentNode = map.nodes.find((n) => n.id === map.currentNodeId)
-  const reachableIds = new Set(currentNode?.nextIds ?? [])
+  // Non-linear Open-Sector Map: allow moving BOTH forward AND backtracking along connected star-lanes
+  // (e.g. returning to a Starbase to repair/rearm or switching branches before striking the Boss!)
+  const reachableIds = new Set<string>(currentNode?.nextIds ?? [])
+  if (currentNode) {
+    for (const n of map.nodes) {
+      if (n.nextIds.includes(currentNode.id)) reachableIds.add(n.id)
+    }
+  }
   const [hoveredNode, setHoveredNode] = useState<CampaignNode | null>(null)
 
   const flagship = playerFleet[0]
@@ -77,6 +84,9 @@ export function GalaxyMapScreen({
   }
 
   const previewNode = hoveredNode ?? map.nodes.find((n) => reachableIds.has(n.id)) ?? currentNode
+  const hasBorgCodes = story.storyFlags.includes('stole_borg_codes')
+  const hasSavedConvoy = story.storyFlags.includes('saved_nightingale')
+  const hasFullTaskForce = playerFleet.length >= 4
 
   return (
     <div className="relative z-30 flex h-dvh w-full flex-col overflow-hidden px-3 py-2 sm:px-6 sm:py-3">
@@ -93,10 +103,10 @@ export function GalaxyMapScreen({
           </button>
           <div>
             <div className="font-mono-tech text-[10px] font-bold tracking-widest text-cyan-400 uppercase">
-              {map.sectorTitle} • THE UNICOMPLEX CONVERGENCE
+              {map.sectorTitle} • OPEN-SECTOR SANDBOX (FREE JUMP & BACKTRACK ENABLED)
             </div>
             <p className="font-mono-tech text-[10px] sm:text-[11px] text-slate-300">
-              <span className="font-bold text-amber-300">OBJECTIVE:</span> {map.actObjective}
+              <span className="font-bold text-amber-300">CAMPAIGN GOAL:</span> {map.actObjective}
             </p>
           </div>
         </div>
@@ -104,7 +114,7 @@ export function GalaxyMapScreen({
         {/* Strategic Meters: Threat, Morale, Fleet, Dilithium, Mute */}
         <div className="flex flex-wrap items-center gap-1.5">
           <div
-            title="Sector Threat Level: Raids raise Threat (making enemies deadlier). Stealth/Intel lowers Threat."
+            title="Sector Threat Level: Raids & delays raise Threat (making enemies deadlier & increasing Warp Reinforcement chance)."
             className={`glass-panel flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[10px] font-mono-tech font-bold ${
               story.threatLevel >= 60
                 ? 'border-rose-400/60 text-rose-200'
@@ -152,21 +162,39 @@ export function GalaxyMapScreen({
         </div>
       </header>
 
-      {/* Active Story Intel Flags Banner */}
-      {story.storyFlags.length > 0 && (
-        <div className="mx-auto mt-1.5 flex w-full max-w-6xl shrink-0 flex-wrap items-center gap-1.5">
-          {story.storyFlags.includes('stole_borg_codes') && (
-            <span className="font-mono-tech rounded-full border border-emerald-400/60 bg-emerald-950/85 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
-              ✓ BORG MODULATION CODES CAPTURED (Boss Adaptation DISABLED!)
-            </span>
-          )}
-          {story.storyFlags.includes('saved_nightingale') && (
-            <span className="font-mono-tech rounded-full border border-cyan-400/60 bg-cyan-950/85 px-2.5 py-0.5 text-[10px] font-bold text-cyan-200">
-              ✓ SS NIGHTINGALE RESCUED (+Fleet Morale & Allied Escort)
-            </span>
-          )}
-        </div>
-      )}
+      {/* Strategic Beginning / Mid-Game Operations Tracker */}
+      <div className="mx-auto mt-1.5 flex w-full max-w-6xl shrink-0 flex-wrap items-center gap-1.5">
+        <span className="font-mono-tech text-[9px] font-bold tracking-widest text-slate-400 uppercase">
+          SECTOR OPS:
+        </span>
+        <span
+          className={`font-mono-tech rounded-full border px-2.5 py-0.5 text-[9px] font-bold ${
+            hasSavedConvoy
+              ? 'border-cyan-400/65 bg-cyan-950/85 text-cyan-200'
+              : 'border-slate-700 bg-slate-900/70 text-slate-400'
+          }`}
+        >
+          {hasSavedConvoy ? '✓' : '○'} I. Rescue SS Nightingale (South)
+        </span>
+        <span
+          className={`font-mono-tech rounded-full border px-2.5 py-0.5 text-[9px] font-bold ${
+            hasFullTaskForce
+              ? 'border-sky-400/65 bg-sky-950/85 text-sky-200'
+              : 'border-slate-700 bg-slate-900/70 text-slate-400'
+          }`}
+        >
+          {hasFullTaskForce ? '✓' : '○'} II. Build 4+ Ship Armada ({playerFleet.length}/4)
+        </span>
+        <span
+          className={`font-mono-tech rounded-full border px-2.5 py-0.5 text-[9px] font-bold ${
+            hasBorgCodes
+              ? 'border-emerald-400/65 bg-emerald-950/85 text-emerald-200'
+              : 'border-slate-700 bg-slate-900/70 text-slate-400'
+          }`}
+        >
+          {hasBorgCodes ? '✓' : '○'} III. Capture Borg Codes (Center — Disables Boss Adaptation!)
+        </span>
+      </div>
 
       {/* Main Interactive Star-Chart Canvas */}
       <main className="mx-auto mt-2 flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-2">

@@ -47,11 +47,24 @@ interface WarpStreak {
   maxLife: number
   color: string
   fromRight: boolean
+  style: NonNullable<ExplosionEvent2D['warpStyle']>
+}
+
+interface PdcTracer {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  life: number
+  maxLife: number
+  color: string
 }
 
 interface CombatEffectsCanvasProps {
   activeVfx: ActiveVfxEvent | null
   explosions: ExplosionEvent2D[]
+  livePlayerUids?: string[]
+  liveEnemyUids?: string[]
   getShipCenter: (uid: string) => { x: number; y: number } | null
 }
 
@@ -71,15 +84,20 @@ function quadBezier(
 export function CombatEffectsCanvas({
   activeVfx,
   explosions,
+  livePlayerUids = [],
+  liveEnemyUids = [],
   getShipCenter,
 }: CombatEffectsCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const vfxRef = useRef<ActiveVfxEvent | null>(activeVfx)
   const getCenterRef = useRef(getShipCenter)
+  const livePlayersRef = useRef<string[]>(livePlayerUids)
+  const liveEnemiesRef = useRef<string[]>(liveEnemyUids)
   const particlesRef = useRef<Particle[]>([])
   const fireballsRef = useRef<Fireball[]>([])
   const shockwavesRef = useRef<Shockwave[]>([])
   const warpStreaksRef = useRef<WarpStreak[]>([])
+  const pdcTracersRef = useRef<PdcTracer[]>([])
   const triggeredImpactsRef = useRef<Set<string>>(new Set())
   const seenExplosionsRef = useRef<Set<string>>(new Set())
 
@@ -92,45 +110,69 @@ export function CombatEffectsCanvas({
     getCenterRef.current = getShipCenter
   }, [getShipCenter])
 
-  // Trigger Cinema-Grade Multi-Stage Volumetric 2D Canvas Explosions & Warp Flashes!
+  useEffect(() => {
+    livePlayersRef.current = livePlayerUids
+  }, [livePlayerUids])
+
+  useEffect(() => {
+    liveEnemiesRef.current = liveEnemyUids
+  }, [liveEnemyUids])
+
+  // Trigger Cinema-Grade Multi-Stage Volumetric 2D Canvas Explosions & Faction Warp Portals!
   useEffect(() => {
     const triggerBlast = (
       x: number,
       y: number,
       intensity: ExplosionEvent2D['intensity'],
-      color: string
+      color: string,
+      warpStyle: NonNullable<ExplosionEvent2D['warpStyle']> = 'starfleet_streak'
     ) => {
       if (intensity === 'warp_in' || intensity === 'detach') {
+        const portalColor =
+          intensity === 'detach'
+            ? '#fbbf24'
+            : warpStyle === 'homeworld_window'
+              ? '#fbbf24'
+              : warpStyle === 'borg_conduit'
+                ? '#4ade80'
+                : warpStyle === 'decloak_ripple'
+                  ? '#34d399'
+                  : color || '#38bdf8'
+
         warpStreaksRef.current.push({
           x,
           y,
           life: 0,
-          maxLife: 560,
-          color: intensity === 'detach' ? '#fbbf24' : '#38bdf8',
-          fromRight: false,
+          maxLife: warpStyle === 'homeworld_window' ? 920 : warpStyle === 'borg_conduit' ? 880 : 620,
+          color: portalColor,
+          fromRight: x > (canvasRef.current?.clientWidth ?? 1000) * 0.5,
+          style: intensity === 'detach' ? 'starfleet_streak' : warpStyle,
         })
-        shockwavesRef.current.push({
-          x,
-          y,
-          radius: 8,
-          maxRadius: intensity === 'detach' ? 95 : 130,
-          life: 0,
-          maxLife: 460,
-          color: intensity === 'detach' ? '#fbbf24' : '#38bdf8',
-          lineWidth: 4,
-        })
-        for (let i = 0; i < 22; i++) {
+
+        if (warpStyle !== 'homeworld_window') {
+          shockwavesRef.current.push({
+            x,
+            y,
+            radius: 8,
+            maxRadius: intensity === 'detach' ? 95 : 135,
+            life: 0,
+            maxLife: 480,
+            color: portalColor,
+            lineWidth: 4,
+          })
+        }
+        for (let i = 0; i < 20; i++) {
           const a = Math.random() * Math.PI * 2
-          const sp = 1.5 + Math.random() * 4.2
+          const sp = 1.4 + Math.random() * 3.8
           particlesRef.current.push({
             x,
             y,
             vx: Math.cos(a) * sp,
             vy: Math.sin(a) * sp,
             life: 0,
-            maxLife: 380 + Math.random() * 240,
-            size: 2.2 + Math.random() * 2,
-            color: intensity === 'detach' ? '#fde047' : '#67e8f9',
+            maxLife: 360 + Math.random() * 240,
+            size: 2.0 + Math.random() * 2,
+            color: portalColor,
             glow: true,
           })
         }
@@ -211,7 +253,7 @@ export function CombatEffectsCanvas({
       const pos =
         livePos ?? (typeof ex.x === 'number' && typeof ex.y === 'number' ? { x: ex.x, y: ex.y } : null)
       if (!pos) continue
-      triggerBlast(pos.x, pos.y, ex.intensity, ex.color)
+      triggerBlast(pos.x, pos.y, ex.intensity, ex.color, ex.warpStyle)
       if (ex.intensity === 'destroy') {
         // Staggered internal deck explosions leading into a blinding final Warp Core Breach!
         setTimeout(() => triggerBlast(pos.x + 28, pos.y - 14, 'heavy', '#f97316'), 160)
@@ -710,14 +752,110 @@ export function CombatEffectsCanvas({
       }
     }
 
+    let pdcCooldownMs = 450
+
+    const spawnPdcBurst = (
+      from: { x: number; y: number },
+      toward: { x: number; y: number },
+      color: string,
+      rounds = 4
+    ) => {
+      const dx = toward.x - from.x
+      const dy = toward.y - from.y
+      const dist = Math.hypot(dx, dy) || 1
+      const ux = dx / dist
+      const uy = dy / dist
+      for (let i = 0; i < rounds; i++) {
+        const spread = (Math.random() - 0.5) * 0.24
+        const cos = Math.cos(spread)
+        const sin = Math.sin(spread)
+        const rx = ux * cos - uy * sin
+        const ry = ux * sin + uy * cos
+        const speed = 7.5 + Math.random() * 4.5
+        pdcTracersRef.current.push({
+          x: from.x + (Math.random() - 0.5) * 28 + rx * i * 14,
+          y: from.y + (Math.random() - 0.5) * 18 + ry * i * 14,
+          vx: rx * speed,
+          vy: ry * speed,
+          life: -i * 38,
+          maxLife: 240 + Math.random() * 190,
+          color,
+        })
+      }
+    }
+
     const frame = (now: number) => {
       const dt = Math.min(40, now - lastTime)
       lastTime = now
       ctx.clearRect(0, 0, width, height)
 
+      // ===== AMBIENT & REACTIVE POINT-DEFENSE CANNON (PDC) FLAK TRACERS =====
+      pdcCooldownMs -= dt
+      if (pdcCooldownMs <= 0) {
+        const pUids = livePlayersRef.current
+        const eUids = liveEnemiesRef.current
+        if (pUids.length > 0 && eUids.length > 0) {
+          const fromPlayer = Math.random() < 0.5
+          const shooterUid = fromPlayer
+            ? pUids[Math.floor(Math.random() * pUids.length)]
+            : eUids[Math.floor(Math.random() * eUids.length)]
+          const targetUid = fromPlayer
+            ? eUids[Math.floor(Math.random() * eUids.length)]
+            : pUids[Math.floor(Math.random() * pUids.length)]
+          const from = getCenterRef.current(shooterUid)
+          const to = getCenterRef.current(targetUid)
+          if (from && to) {
+            spawnPdcBurst(from, to, fromPlayer ? '#67e8f9' : '#fbbf24', 4)
+          }
+        }
+        // Faster reactive PDC defense fire whenever a torpedo or fighter attack is in flight!
+        pdcCooldownMs = vfxRef.current ? 190 + Math.random() * 160 : 620 + Math.random() * 580
+      }
+
+      // Render PDC Flak Tracers + Mid-Space Flak Airbursts
+      for (let i = pdcTracersRef.current.length - 1; i >= 0; i--) {
+        const tr = pdcTracersRef.current[i]
+        tr.life += dt
+        if (tr.life < 0) continue
+        if (tr.life >= tr.maxLife) {
+          // Tiny bright flak airburst puff at end of PDC tracer!
+          particlesRef.current.push({
+            x: tr.x,
+            y: tr.y,
+            vx: (Math.random() - 0.5) * 0.8,
+            vy: (Math.random() - 0.5) * 0.8,
+            life: 0,
+            maxLife: 150,
+            size: 2.4,
+            color: tr.color,
+            glow: true,
+          })
+          pdcTracersRef.current.splice(i, 1)
+          continue
+        }
+        const step = dt / 16.67
+        const prevX = tr.x
+        const prevY = tr.y
+        tr.x += tr.vx * step
+        tr.y += tr.vy * step
+        const alpha = (1 - tr.life / tr.maxLife) * 0.72
+        ctx.save()
+        ctx.globalAlpha = alpha
+        ctx.strokeStyle = tr.color
+        ctx.shadowColor = tr.color
+        ctx.shadowBlur = 5
+        ctx.lineWidth = 1.6
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(prevX - tr.vx * 1.4, prevY - tr.vy * 1.4)
+        ctx.lineTo(tr.x, tr.y)
+        ctx.stroke()
+        ctx.restore()
+      }
+
       if (vfxRef.current) renderVfx(vfxRef.current, now)
 
-      // Warp-In Flash Streaks
+      // ===== 4 FACTION-SPECIFIC WARP ARRIVAL PORTALS =====
       for (let i = warpStreaksRef.current.length - 1; i >= 0; i--) {
         const ws = warpStreaksRef.current[i]
         ws.life += dt
@@ -726,10 +864,93 @@ export function CombatEffectsCanvas({
           continue
         }
         const p = ws.life / ws.maxLife
-        const len = (1 - p) * 260
+        const openFactor = p < 0.25 ? p / 0.25 : p > 0.72 ? Math.max(0, (1 - p) / 0.28) : 1
+
         ctx.save()
-        ctx.globalAlpha = 1 - p
-        drawGlowBeam(ws.x - len * 0.88, ws.y + len * 0.44, ws.x, ws.y, ws.color, '#ffffff', 12 * (1 - p * 0.5), 1 - p)
+        if (ws.style === 'homeworld_window') {
+          // Iconic Homeworld Vertical Rectangular Hyperspace Window!
+          const winW = 24 + openFactor * 16
+          const winH = 128 * openFactor
+          const wx = ws.x + (ws.fromRight ? 36 : -36)
+          const wy = ws.y
+          ctx.globalAlpha = openFactor * 0.92
+          ctx.shadowColor = ws.color
+          ctx.shadowBlur = 24
+
+          // Glowing vertical hyperspace interior gradient
+          const grad = ctx.createLinearGradient(wx - winW * 0.5, wy, wx + winW * 0.5, wy)
+          grad.addColorStop(0, 'rgba(255,255,255,0.05)')
+          grad.addColorStop(0.45, ws.color)
+          grad.addColorStop(0.55, '#ffffff')
+          grad.addColorStop(1, 'rgba(255,255,255,0.05)')
+          ctx.fillStyle = grad
+          ctx.fillRect(wx - winW * 0.5, wy - winH * 0.5, winW, winH)
+
+          // Crisp rectangular Homeworld hyperspace portal frame & shimmering energy ribs!
+          ctx.strokeStyle = '#ffffff'
+          ctx.lineWidth = 2.4
+          ctx.strokeRect(wx - winW * 0.5, wy - winH * 0.5, winW, winH)
+          ctx.strokeStyle = ws.color
+          ctx.lineWidth = 1.4
+          for (let r = -3; r <= 3; r++) {
+            const ry = wy + r * (winH * 0.13)
+            ctx.beginPath()
+            ctx.moveTo(wx - winW * 0.72, ry)
+            ctx.lineTo(wx + winW * 0.72, ry)
+            ctx.stroke()
+          }
+        } else if (ws.style === 'borg_conduit') {
+          // Spinning Emerald Hexagonal Borg Transwarp Conduit Vortex!
+          const radius = 74 * openFactor
+          ctx.translate(ws.x, ws.y)
+          ctx.rotate(p * 4.5)
+          ctx.globalAlpha = openFactor * 0.9
+          ctx.strokeStyle = '#4ade80'
+          ctx.shadowColor = '#22c55e'
+          ctx.shadowBlur = 22
+          for (let ring = 0; ring < 3; ring++) {
+            const rr = radius * (1 - ring * 0.28)
+            ctx.lineWidth = 3 - ring * 0.7
+            ctx.beginPath()
+            for (let k = 0; k < 6; k++) {
+              const a = (k / 6) * Math.PI * 2
+              const px = Math.cos(a) * rr
+              const py = Math.sin(a) * rr * 0.72
+              if (k === 0) ctx.moveTo(px, py)
+              else ctx.lineTo(px, py)
+            }
+            ctx.closePath()
+            ctx.stroke()
+          }
+        } else if (ws.style === 'decloak_ripple') {
+          // Klingon / Romulan Shimmering Tactical Decloak Refraction Waves!
+          const r = 18 + p * 98
+          ctx.globalAlpha = (1 - p) * 0.85
+          ctx.strokeStyle = ws.color
+          ctx.shadowColor = ws.color
+          ctx.shadowBlur = 16
+          ctx.lineWidth = 2.5
+          ctx.setLineDash([8, 6])
+          ctx.beginPath()
+          ctx.ellipse(ws.x, ws.y, r, r * 0.62, -0.22, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.setLineDash([])
+        } else {
+          // Classic Starfleet Blue-White Warp Streak & Flash!
+          const len = (1 - p) * 260
+          const dir = ws.fromRight ? 1 : -1
+          ctx.globalAlpha = 1 - p
+          drawGlowBeam(
+            ws.x + dir * len * 0.88,
+            ws.y - dir * len * 0.44,
+            ws.x,
+            ws.y,
+            ws.color,
+            '#ffffff',
+            12 * (1 - p * 0.5),
+            1 - p
+          )
+        }
         ctx.restore()
       }
 

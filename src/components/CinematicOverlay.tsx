@@ -269,6 +269,63 @@ export function CinematicOverlay({ banner, onDismiss }: CinematicOverlayProps) {
     )
   }
 
+  // ================= 1B. DEDICATED CORVETTE UNDOCKING & RELEASE CINEMATIC =================
+  if (banner.kind === 'corvette_undock') {
+    const motherCls = banner.motherClassId ?? 'odyssey'
+    const corvetteCls = banner.corvetteClassId ?? 'aquarius_corvette'
+    return (
+      <div
+        key={banner.id}
+        onClick={onDismiss}
+        className="fixed inset-0 z-50 flex cursor-pointer flex-col justify-between overflow-hidden bg-slate-950/76 backdrop-blur-[3px]"
+      >
+        <div className="flex h-11 sm:h-14 w-full items-center justify-between border-b border-amber-400/35 bg-black/95 px-6">
+          <div className="font-mono-tech flex items-center gap-2 text-[10px] sm:text-xs font-bold tracking-[0.26em] text-amber-300 uppercase">
+            <Sparkles className="h-3.5 w-3.5 animate-pulse" />
+            <span>{banner.eyebrow}</span>
+          </div>
+          <span className="font-mono-tech text-[10px] text-cyan-300 uppercase">
+            DOCKING BAY CAMERA • CAM-04
+          </span>
+        </div>
+
+        <div className="relative flex flex-1 flex-col items-center justify-center px-4">
+          {/* Close-Up Undocking Stage: Mother Capital Ship + Corvette Sliding Out! */}
+          <div className="relative flex h-56 sm:h-64 w-full max-w-2xl items-center justify-center rounded-2xl border border-amber-400/40 bg-slate-950/85 shadow-[0_0_65px_rgba(251,191,36,0.3)] overflow-hidden">
+            {/* Docking clamp release flash beam */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-[44%] top-[46%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400/35 blur-xl animate-pulse"
+            />
+            {/* Mother Capital Ship */}
+            <div className="relative -translate-x-10 w-64 sm:w-80 aspect-[420/280]">
+              <StarshipSvg classId={motherCls} facing="up-right" corvetteDetached />
+            </div>
+            {/* Detached Corvette Sliding & Banking Free! */}
+            <div className="animate-corvette-undock absolute left-[52%] top-[36%] w-36 sm:w-44 aspect-[420/280]">
+              <StarshipSvg classId={corvetteCls} facing="up-right" overcharged />
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-amber-400/50 bg-slate-950/92 px-6 py-3 text-center shadow-[0_0_45px_rgba(251,191,36,0.35)]">
+            <div className="font-display text-lg sm:text-2xl font-black tracking-[0.14em] text-white uppercase">
+              {banner.title}
+            </div>
+            {banner.subtitle && (
+              <div className="font-mono-tech mt-1 text-xs text-amber-200">{banner.subtitle}</div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex h-11 sm:h-14 w-full items-center justify-center border-t border-amber-400/35 bg-black/95">
+          <span className="font-mono-tech text-[10px] tracking-[0.22em] text-slate-400 uppercase">
+            MAGNETIC CLAMPS RELEASED • ESCORT CORVETTE FREE TO ENGAGE
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   // ================= 2. INTERACTIVE LCARS VIEWSCREEN BRIDGE COMMS / STORY CUTSCENE =================
   if (banner.kind === 'bridge_comms' || banner.kind === 'boss_intro') {
     return (

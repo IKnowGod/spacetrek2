@@ -44,6 +44,7 @@ interface CommandDeckProps {
   targetSubsystem: TargetSubsystem
   disabled: boolean
   canWarpInMore: boolean
+  canRetreat?: boolean
   logs: BattleLogEntry[]
   onSelectShip: (uid: string) => void
   onSelectMove: (move: MoveDefinition) => void
@@ -52,6 +53,7 @@ interface CommandDeckProps {
   onSelectTargetSubsystem: (sub: TargetSubsystem) => void
   onDamageControl: () => void
   onWarpInReserve: (reserveUid: string) => void
+  onRetreat?: () => void
   onEndTurn: () => void
   onEmergencyRecharge: () => void
 }
@@ -77,6 +79,7 @@ export function CommandDeck({
   targetSubsystem,
   disabled,
   canWarpInMore,
+  canRetreat = false,
   logs,
   onSelectShip,
   onSelectMove,
@@ -85,6 +88,7 @@ export function CommandDeck({
   onSelectTargetSubsystem,
   onDamageControl,
   onWarpInReserve,
+  onRetreat,
   onEndTurn,
   onEmergencyRecharge,
 }: CommandDeckProps) {
@@ -273,6 +277,19 @@ export function CommandDeck({
                   </div>
                 )}
               </div>
+            )}
+
+            {!disabled && canRetreat && onRetreat && (
+              <button
+                id="btn-retreat"
+                type="button"
+                onClick={onRetreat}
+                title="Emergency Warp Retreat: Escape back to the Sector Star Chart with surviving ships (+10 Threat, -8 Morale) so you can repair or re-route!"
+                className="font-mono-tech flex cursor-pointer items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-950/55 px-2 py-0.5 text-[9px] sm:text-[10px] font-bold text-amber-200 hover:border-amber-300 hover:bg-amber-900/60 transition"
+              >
+                <span>↩</span>
+                <span className="hidden sm:inline">RETREAT</span>
+              </button>
             )}
 
             {!disabled && (

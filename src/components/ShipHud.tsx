@@ -155,8 +155,14 @@ export function ShipHud({
               style={{ width: `${reactorPct}%` }}
             />
           </div>
-          <span className="font-mono-tech w-11 sm:w-14 shrink-0 text-right text-[8px] sm:text-[9px] text-slate-400">
-            +{ship.reactorRegen}/t
+          <span
+            className="font-mono-tech shrink-0 text-right text-[8px] sm:text-[9px] text-slate-300"
+            title="Live Evasion Chance (ships with high EVA dodge attacks; Destroyed Engines = 0% EVA)"
+          >
+            <span className="text-sky-300 font-bold">
+              EVA {ship.subsystems.engines < 50 ? 0 : ship.baseEvasion}%
+            </span>
+            <span className="hidden sm:inline text-slate-500"> • +{ship.reactorRegen}/t</span>
           </span>
         </div>
       </div>
