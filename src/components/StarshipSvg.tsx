@@ -1,14 +1,146 @@
 import { useId, useMemo } from 'react'
-import type { ShipClassId } from '../types/game'
+import type { ShipClassId, SubsystemHealthMap } from '../types/game'
 
 interface StarshipSvgProps {
   classId: ShipClassId
   facing: 'up-right' | 'down-left'
   className?: string
   hullRatio?: number
+  subsystems?: SubsystemHealthMap
   overcharged?: boolean
   reinforced?: boolean
   corvetteDetached?: boolean
+}
+
+function ShipDamageOverlay({
+  hullRatio,
+  subsystems,
+  facing,
+}: {
+  hullRatio: number
+  subsystems?: SubsystemHealthMap
+  facing: 'up-right' | 'down-left'
+}) {
+  const dir = facing === 'up-right' ? 1 : -1
+  const wepBad = subsystems && subsystems.weapons < 50
+  const shdBad = subsystems && subsystems.shields < 50
+  const engBad = subsystems && subsystems.engines < 50
+  const coreBad = subsystems && subsystems.reactor < 50
+  const hasAnyDamage = hullRatio < 0.8 || wepBad || shdBad || engBad || coreBad
+  if (!hasAnyDamage || hullRatio <= 0) return null
+
+  return (
+    <g pointerEvents="none">
+      {/* Stage 1 (<80% Hull): Charred blast scorches & hull armor fractures */}
+      {hullRatio < 0.8 && (
+        <g opacity="0.85">
+          <ellipse cx={210 + dir * 22} cy={132 - dir * 10} rx="14" ry="7" fill="#090d16" opacity="0.78" />
+          <path
+            d={`M ${202 + dir * 20} ${128 - dir * 10} L ${215 + dir * 24} ${135 - dir * 8} L ${224 + dir * 26} ${131 - dir * 11}`}
+            fill="none"
+            stroke="#fb923c"
+            strokeWidth="1.6"
+            opacity="0.7"
+          />
+          <ellipse cx={210 - dir * 18} cy={156 + dir * 8} rx="11" ry="6" fill="#090d16" opacity="0.72" />
+        </g>
+      )}
+
+      {/* Stage 2 (<55% Hull): Molten glowing hull breaches + rising plasma fire plumes */}
+      {hullRatio < 0.55 && (
+        <g>
+          <ellipse cx={210 + dir * 24} cy={130 - dir * 11} rx="11" ry="6.5" fill="#ea580c" opacity="0.88" className="animate-damage-fire" />
+          <ellipse cx={210 + dir * 24} cy={130 - dir * 11} rx="5.5" ry="3.5" fill="#fef08a" opacity="0.96" className="animate-damage-fire" />
+          {/* Rising dark smoke & orange embers */}
+          <path
+            d={`M ${210 + dir * 24} ${126 - dir * 11} Q ${218 + dir * 20} ${108 - dir * 11} ${204 + dir * 18} ${92 - dir * 11}`}
+            fill="none"
+            stroke="#f97316"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            opacity="0.55"
+            className="animate-damage-fire"
+          />
+          <path
+            d={`M ${210 - dir * 16} ${154 + dir * 8} L ${216 - dir * 10} ${145 + dir * 6} L ${204 - dir * 22} ${150 + dir * 10}`}
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth="2"
+            className="animate-damage-spark"
+          />
+        </g>
+      )}
+
+      {/* Stage 3 (<30% Hull): Critical deck fires, emergency red glow & venting warp plasma */}
+      {hullRatio < 0.3 && (
+        <g>
+          <ellipse cx={210 - dir * 18} cy={154 + dir * 8} rx="15" ry="9" fill="#dc2626" opacity="0.82" className="animate-damage-fire" />
+          <ellipse cx={210 - dir * 18} cy={154 + dir * 8} rx="7.5" ry="4.5" fill="#fef08a" opacity="0.98" className="animate-damage-fire" />
+          <ellipse cx={210 + dir * 4} cy={142} rx="10" ry="6" fill="#f97316" opacity="0.86" className="animate-damage-fire" />
+          <circle cx={210 + dir * 4} cy={142} r="4.5" fill="#ffffff" opacity="0.95" className="animate-damage-fire" />
+        </g>
+      )}
+
+      {/* SUBSYSTEM FAULT: WEAPONS DAMAGED / OFFLINE — Crimson electric arcs on forward array */}
+      {wepBad && (
+        <g className="animate-damage-spark">
+          <path
+            d={`M ${210 + dir * 44} ${126 - dir * 16} L ${210 + dir * 56} ${116 - dir * 22} L ${210 + dir * 48} ${134 - dir * 12} L ${210 + dir * 62} ${126 - dir * 18}`}
+            fill="none"
+            stroke="#fb7185"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <circle cx={210 + dir * 52} cy={124 - dir * 17} r="5.5" fill="#f43f5e" opacity="0.9" />
+        </g>
+      )}
+
+      {/* SUBSYSTEM FAULT: ENGINES DAMAGED / OFFLINE — Venting blue-white warp plasma trail from nacelle */}
+      {engBad && (
+        <g>
+          <path
+            d={`M ${210 - dir * 46} ${160 + dir * 16} Q ${210 - dir * 78} ${172 + dir * 20} ${210 - dir * 102} ${164 + dir * 26}`}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            opacity="0.65"
+            className="animate-damage-fire"
+          />
+          <path
+            d={`M ${210 - dir * 48} ${160 + dir * 16} Q ${210 - dir * 72} ${168 + dir * 19} ${210 - dir * 92} ${164 + dir * 24}`}
+            fill="none"
+            stroke="#e0f2fe"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            opacity="0.92"
+            className="animate-damage-fire"
+          />
+          <circle cx={210 - dir * 46} cy={160 + dir * 16} r="6" fill="#fbbf24" opacity="0.9" className="animate-damage-spark" />
+        </g>
+      )}
+
+      {/* SUBSYSTEM FAULT: SHIELDS DAMAGED / OFFLINE — Fractured cyan short-circuit arcs */}
+      {shdBad && (
+        <g className="animate-damage-spark">
+          <path
+            d={`M ${210 + dir * 12} ${112} L ${210 + dir * 22} ${102} L ${210 + dir * 14} ${118} L ${210 + dir * 28} ${109}`}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth="2.2"
+          />
+        </g>
+      )}
+
+      {/* SUBSYSTEM FAULT: WARP CORE LEAK — Pulsing unstable purple-orange core hazard */}
+      {coreBad && (
+        <g className="animate-damage-fire">
+          <circle cx={210 - dir * 12} cy={148 + dir * 6} r="10" fill="#a855f7" opacity="0.58" />
+          <circle cx={210 - dir * 12} cy={148 + dir * 6} r="4.8" fill="#f97316" opacity="0.95" />
+        </g>
+      )}
+    </g>
+  )
 }
 
 type Pt3 = [number, number, number]
@@ -87,6 +219,7 @@ export function StarshipSvg({
   facing,
   className = '',
   hullRatio = 1,
+  subsystems,
   overcharged = false,
   reinforced = false,
   corvetteDetached = false,
@@ -856,6 +989,7 @@ export function StarshipSvg({
             />
           </g>
         ))}
+        <ShipDamageOverlay hullRatio={hullRatio} subsystems={subsystems} facing={facing} />
       </svg>
     )
   }
@@ -1005,12 +1139,7 @@ export function StarshipSvg({
           </g>
         )}
 
-        {hullRatio > 0 && hullRatio < 0.35 && (
-          <g className="animate-pulse">
-            <circle cx="218" cy="140" r="7" fill="#ef4444" opacity="0.9" filter={`url(#glow-alien-${uid})`} />
-            <circle cx="192" cy="154" r="4.5" fill="#fbbf24" opacity="0.95" filter={`url(#glow-alien-${uid})`} />
-          </g>
-        )}
+        <ShipDamageOverlay hullRatio={hullRatio} subsystems={subsystems} facing={facing} />
       </svg>
     )
   }
@@ -1299,12 +1428,7 @@ export function StarshipSvg({
 
       {nearNacelles.map(renderNacelle)}
 
-      {hullRatio > 0 && hullRatio < 0.35 && (
-        <g className="animate-pulse">
-          <circle cx={fedGeometry.saucer.bridgePt[0] + 14} cy={fedGeometry.saucer.bridgePt[1] + 10} r="6.5" fill="#ef4444" opacity="0.88" filter={`url(#glow-amber-${uid})`} />
-          <circle cx={fedGeometry.saucer.bridgePt[0] - 20} cy={fedGeometry.saucer.bridgePt[1] + 16} r="4.5" fill="#fbbf24" opacity="0.95" filter={`url(#glow-amber-${uid})`} />
-        </g>
-      )}
+      <ShipDamageOverlay hullRatio={hullRatio} subsystems={subsystems} facing={facing} />
     </svg>
   )
 }

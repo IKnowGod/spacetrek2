@@ -259,192 +259,262 @@ export function drawUpgradeChoices(owned: UpgradeId[], count = 3): UpgradeDefini
 export const STORY_EVENTS: StoryEventDefinition[] = [
   {
     id: 'distress_frigate',
-    title: 'Distress Call: Stranded Defiant Escort',
-    tag: 'SUBSPACE DISTRESS',
+    title: 'Convoy SS Nightingale Under Siege',
+    tag: 'ACT I • RESCUE CORRIDOR',
     biome: 'nebula',
+    speakerName: 'Capt. T’Pol Vance',
+    speakerTitle: 'SS Nightingale Medical Convoy',
+    portrait: 'tactical',
     narrative:
-      'Long-range sensors pick up a faint Starfleet transponder inside the glowing crimson Mutara Nebula. A Defiant-class raider is holding off Klingon fighters with failing impulse coils.',
+      '"Mayday! Our warp core is venting inside the Mutara Nebula—Klingon raiders are closing on our civilian pods, and a crippled Defiant escort is shielding our aft hull! If you pull us out, Starfleet will owe you everything!"',
     choices: [
       {
         id: 'rescue_defiant',
-        label: 'Intercept & Tow Into Your Task Force',
-        sublabel: 'Recruit controllable Defiant-Class Ship to your Fleet • -8% Hull risk',
+        label: 'Hold the Line & Tow the Defiant Escort',
+        sublabel: 'Recruit Defiant Ship • +15 Morale • -10% Hull Wear • Flag: Nightingale Saved',
         outcomeText:
-          'Your repair teams stabilize their warp core under fire! The Defiant-class escort locks into your Fleet Roster — ready to fight or Warp In as reinforcements!',
-        hullDeltaPct: -0.08,
+          'Under heavy disruptor fire, your shields shelter the convoy while tractor beams pull the Defiant-class escort into your Task Force! Fleet Morale surges (+15) and the convoy signals Starfleet Command.',
+        hullDeltaPct: -0.1,
+        moraleDelta: 15,
+        storyFlag: 'saved_nightingale',
         recruitShipClass: 'defiant',
       },
       {
         id: 'ambush_raider',
-        label: 'Spring an Ambush on the Klingon Pack',
-        sublabel: 'Enter Fleet Combat (Bird-of-Prey + 2 Fighter Wings) • +175 Dilithium',
-        outcomeText: 'Red Alert! A Klingon Bird-of-Prey and twin To’Duj Fighter Wings decloak off starboard!',
+        label: 'Hunt Down the Klingon Raiding Pack',
+        sublabel: 'Combat (BoP + 2 Fighter Wings) • +185 Dilithium • +12 Threat',
+        outcomeText:
+          'Red Alert! Commander Kor’togh decloaks with twin To’Duj wings: "Federation cowards—you dare interrupt our blood hunt?!"',
+        threatDelta: 12,
         triggerCombat: {
           enemies: ['klingon_bop', 'klingon_fighters', 'klingon_fighters'],
           biome: 'nebula',
-          rewardDilithium: 175,
+          rewardDilithium: 185,
         },
       },
       {
         id: 'salvage_pods',
-        label: 'Beam Survivors & Salvage Dilithium',
-        sublabel: 'Safe • +95 Dilithium Credits',
+        label: 'Emergency Beam-Out Only & Slip Away',
+        sublabel: 'Safe • +90 Dilithium • -8 Morale (convoy ships lost)',
         outcomeText:
-          'You beam the crew safely aboard and recover refined dilithium canisters before slipping back to warp.',
-        dilithiumDelta: 95,
+          'You beam the survivors aboard, but watch the Nightingale’s hull break apart on the viewscreen. The bridge falls quiet (-8 Morale).',
+        dilithiumDelta: 90,
+        moraleDelta: -8,
       },
     ],
   },
   {
     id: 'ferengi_outpost',
-    title: 'Ferengi Free-Trade Listening Post',
+    title: 'Listening Post Sigma — Black Market Intel',
     tag: 'DIPLOMATIC CONTACT',
     biome: 'planet',
+    speakerName: 'DaiMon Prak',
+    speakerTitle: 'Ferengi Free-Trade Broker',
+    portrait: 'tactical',
     narrative:
-      'In orbit around a ringed Class-M planet, DaiMon Prak hails your bridge: "Federation Captain! For a modest Dilithium investment, I have experimental Starfleet tactical hardware... or instant hull repairs!"',
+      '"Captain! You’re chasing the Borg transwarp wake, yes? For a modest Dilithium transfer I have a prototype Starfleet tech crate... OR stolen Dominion patrol schedules that will cool off enemy Threat across the sector!"',
     choices: [
       {
         id: 'buy_prototype',
-        label: 'Acquire Experimental Tech Crate (-90 Dilithium)',
-        sublabel: 'Draft 1 of 3 Starship Tech Upgrades immediately',
+        label: 'Buy Prototype Starfleet Hardware (-90 Dilithium)',
+        sublabel: 'Draft 1 of 3 Tech Upgrades immediately',
         outcomeText:
-          'Rule of Acquisition #34: War is good for business. Your chief engineer confirms the hardware is authentic prototype Starfleet tech!',
+          'Rule of Acquisition #34: War is good for business. Your Chief Engineer verifies the experimental hardware is genuine!',
         dilithiumDelta: -90,
         freeUpgrade: true,
       },
       {
-        id: 'buy_repair',
-        label: 'Purchase Emergency Hull Plating (-60 Dilithium)',
-        sublabel: 'Repair +45% Hull across your entire Fleet',
+        id: 'buy_intel',
+        label: 'Purchase Patrol Schedules & Repairs (-65 Dilithium)',
+        sublabel: '-18 Enemy Threat • +40% Fleet Hull & Subsystem Repair',
         outcomeText:
-          'Ferengi workbees weld fresh tritanium plating across your task force hulls.',
-        dilithiumDelta: -60,
-        hullDeltaPct: 0.45,
+          'Prak uploads encrypted patrol routes that let your task force evade patrols (-18 Threat), while his repair tenders weld fresh armor.',
+        dilithiumDelta: -65,
+        threatDelta: -18,
+        hullDeltaPct: 0.4,
       },
       {
         id: 'threaten_contraband',
-        label: 'Scan Cargo for Confiscated Starfleet Reserves',
-        sublabel: 'Diplomatic pressure • Gain +95 Dilithium',
+        label: 'Lock Weapons & Seize Contraband Dilithium',
+        sublabel: '+120 Dilithium • +15 Threat • -10 Morale',
         outcomeText:
-          'Your targeting lock makes Prak sweat. He jettisons a crate of refined Dilithium and warps away!',
-        dilithiumDelta: 95,
+          'Prak dumps a crate of refined Dilithium—then broadcasts your warp signature to every Klingon and Cardassian warship in range (+15 Threat)!',
+        dilithiumDelta: 120,
+        threatDelta: 15,
+        moraleDelta: -10,
       },
     ],
   },
   {
     id: 'derelict_borg_probe',
-    title: 'Derelict Borg Recon Sphere',
-    tag: 'ANOMALY INVESTIGATION',
+    title: 'Derelict Borg Recon Sphere — Unimatrix Key',
+    tag: 'CRITICAL STORY INTEL',
     biome: 'borg_conduit',
+    speakerName: 'Lt. Cmdr. Data-Net',
+    speakerTitle: 'Science Officer — Tactical Ops',
+    portrait: 'borg',
     narrative:
-      'A crippled Borg Sphere floats inside an emerald transwarp rift, its drones dormant. Extracting its tactical subroutines could supercharge your fleet — if its automated defenses stay offline.',
+      '"Captain, this dormant Borg Sphere still holds live Shield Modulation Codes for the Sector Boss Cube! If we extract them, the Borg Cube will be UNABLE to adapt to our Phasers and Torpedoes—but a feedback surge may scar our hull."',
     choices: [
       {
         id: 'extract_matrix',
-        label: 'Beam Over an Away Team for Tech Matrix',
-        sublabel: 'Free Tech Upgrade • -14% Hull from feedback surge',
+        label: 'Extract Borg Modulation Codes (DISABLE BOSS ADAPTATION!)',
+        sublabel: 'Story Flag: Borg Codes + Free Upgrade • -15% Hull Surge',
         outcomeText:
-          'An emerald arc scorches your ventral hull, but the away team escapes with intact Borg targeting algorithms!',
-        hullDeltaPct: -0.14,
+          'Emerald plasma arcs across your ventral hull (-15% Hull), but Science confirms: BORG SHIELD MODULATION CODES CAPTURED! The Borg Cube cannot adapt to your weapons!',
+        hullDeltaPct: -0.15,
+        moraleDelta: 12,
+        storyFlag: 'stole_borg_codes',
         freeUpgrade: true,
       },
       {
         id: 'destroy_sphere',
-        label: 'Engage & Destroy the Active Sphere',
-        sublabel: 'Fleet Clash (Borg Sphere + 2 Drone Swarms) • +190 Dilithium & Upgrade',
+        label: 'Purge the Sphere Before It Wakes the Hive',
+        sublabel: 'Combat (Borg Sphere + 2 Drone Swarms) • +200 Dilithium • -15 Threat',
         outcomeText:
-          'The Sphere activates emerald lasers and launches twin Drone Swarms!',
+          'The Sphere’s emerald core flares to life and deploys twin Drone Swarms—destroy them before they transmit your coordinates!',
+        threatDelta: -15,
         triggerCombat: {
           enemies: ['borg_sphere', 'borg_drones', 'borg_drones'],
           biome: 'borg_conduit',
-          rewardDilithium: 190,
+          rewardDilithium: 200,
         },
       },
       {
         id: 'scan_distance',
-        label: 'Long-Range Passive Sensor Sweep',
-        sublabel: 'Safe • +75 Dilithium + +15% Fleet Repair',
+        label: 'Run Passive Telemetry Sweep & Withdraw',
+        sublabel: 'Safe • +80 Dilithium • +15% Fleet Repair',
         outcomeText:
-          'You relay Borg frequency telemetry to Starfleet Command while engineers patch hull stress.',
-        dilithiumDelta: 75,
+          'You stay outside cutting-beam range, log the transwarp aperture, and let engineering patch hull stress.',
+        dilithiumDelta: 80,
         hullDeltaPct: 0.15,
       },
     ],
   },
   {
     id: 'carrier_rendezvous',
-    title: 'Lost Akira Carrier in Binary Corona',
+    title: 'USS Thunderchild — Stranded Strike Carrier',
     tag: 'FLEET RENDEZVOUS',
     biome: 'binary_star',
+    speakerName: 'Capt. Elena Rostova',
+    speakerTitle: 'Akira-Class Strike Carrier',
+    portrait: 'admiral',
     narrative:
-      'Bathed in golden flares between twin suns, an Akira-class Strike Carrier hails your flagship. Their navigation core was damaged in a Romulan ambush and they ask to join your Task Force!',
+      '"Starfleet vessel, thank the stars! A Dominion ambush fried our astrogation array inside this binary corona. Our Peregrine Fighters and Photon Bombers are fully armed—bring us into your task force!"',
     choices: [
       {
         id: 'recruit_akira',
-        label: 'Integrate Akira Carrier Into Your Fleet',
-        sublabel: 'Adds Controllable Akira Carrier (Fighters & Bombers!) to Fleet / Reserves',
+        label: 'Integrate Akira Strike Carrier Into Task Force',
+        sublabel: 'Recruits Controllable Akira Carrier (Fighters & Bombers!) • +10 Morale',
         outcomeText:
-          'The Akira-class carrier syncs tactical networks with your flagship — Peregrine Fighters and Photon Bombers standing by!',
+          'The Akira-class Strike Carrier locks onto your formation telemetry—Peregrine Fighters and Photon Bombers standing by!',
+        moraleDelta: 10,
         recruitShipClass: 'akira',
       },
       {
         id: 'transfer_supplies',
-        label: 'Escort to Starbase & Share Supplies',
-        sublabel: '+35% Fleet Hull Repair + +90 Dilithium',
+        label: 'Escort Carrier to Starbase & Share Munitions',
+        sublabel: '+40% Fleet Repair • +105 Dilithium • -10 Threat',
         outcomeText:
-          'Their engineers reinforce your hulls and transfer surplus dilithium pods.',
-        hullDeltaPct: 0.35,
-        dilithiumDelta: 90,
+          'Their engineers reinforce your fleet hulls and transfer refined dilithium before jumping safely out of the warzone.',
+        hullDeltaPct: 0.4,
+        dilithiumDelta: 105,
+        threatDelta: -10,
       },
     ],
   },
   {
     id: 'science_rendezvous',
-    title: 'Intrepid Science Vessel Requests Escort',
-    tag: 'TACTICAL ALLIANCE',
+    title: 'Badlands Covert Science Rendezvous',
+    tag: 'COVERT INTEL',
     biome: 'planet',
+    speakerName: 'Cmdr. Soval',
+    speakerTitle: 'Intrepid-Class Science Recon',
+    portrait: 'tactical',
     narrative:
-      'An Intrepid-class science vessel returning from the Badlands offers to join your armada with Tachyon Drain beams and shield-piercing Transphasic Torpedoes.',
+      '"Captain, we’ve been tracking the Borg transwarp corridor through Cardassian space. Our Intrepid-class vessel carries shield-piercing Transphasic Torpedoes—we can join your fleet or upload our subsystem schematics."',
     choices: [
       {
         id: 'recruit_intrepid',
-        label: 'Add Intrepid Science Ship to Your Fleet',
-        sublabel: 'Recruits Controllable Intrepid Vessel into Active Fleet or Warp Reserves',
+        label: 'Add Intrepid Science Vessel to Your Fleet',
+        sublabel: 'Recruits Controllable Intrepid Ship into Active Fleet / Reserves',
         outcomeText:
-          'The Intrepid locks into formation with your task force — warp coils humming for immediate deployment!',
+          'The Intrepid locks into formation—Tachyon Drain beams and Transphasic Torpedoes synced to your tactical net!',
+        moraleDelta: 8,
         recruitShipClass: 'intrepid',
       },
       {
         id: 'trade_data',
-        label: 'Download Tactical Sensor Charts',
-        sublabel: 'Free Tech Upgrade + +60 Dilithium',
+        label: 'Download Subsystem Schematics & Jam Enemy Sensors',
+        sublabel: 'Free Tech Upgrade • -15 Threat • +70 Dilithium',
         outcomeText:
-          'Their telemetry unlocks a major combat efficiency upgrade across your fleet.',
+          'Their targeting telemetry upgrades your entire fleet and scrambles hostile long-range sensors (-15 Threat)!',
         freeUpgrade: true,
-        dilithiumDelta: 60,
+        threatDelta: -15,
+        dilithiumDelta: 70,
       },
     ],
   },
 ]
 
-const SYSTEM_NAMES = [
-  'Starbase 74',
-  'Wolf 359 Outpost',
-  'Mutara Reach',
-  'Bajoran Sector',
-  'Chin’toka Rim',
-  'Romulan Neutral Zone',
-  'Transwarp Hub 001',
+export function getCampaignOpeningBriefing(sector: number, flagshipName: string) {
+  if (sector === 1) {
+    return {
+      eyebrow: 'ACT I • STARDATE 58412.4 • THE UNICOMPLEX CONVERGENCE',
+      title: 'THE BRIAR PATCH COLLAPSE',
+      speakerName: 'Admiral Charles Vance',
+      speakerTitle: 'Starfleet Tactical Command',
+      portrait: 'admiral' as const,
+      dialogue: `Captain of ${flagshipName}, Starbase 47 went dark six hours ago. A Borg transwarp wake is fracturing the Klingon and Cardassian borders. Choose your warp lanes carefully: North routes confront hostile raiders (+Dilithium & early Tech, but spike Enemy Threat), while South routes rescue stranded Starfleet allies (+Morale, Ships & Spacedocks). Reach the Transwarp Hub and stop their vanguard!`,
+      consequenceHint: 'TIP: Use Tactical Formations (Wedge/Phalanx/Pincer/Echelon) & Target Enemy Subsystems to survive!',
+      accent: 'cyan' as const,
+    }
+  }
+  if (sector === 2) {
+    return {
+      eyebrow: 'ACT II • STARDATE 58429.7 • DEEP SPACE ESCALATION',
+      title: 'THE CARDASSIAN-DOMINION RIFT',
+      speakerName: 'Admiral Charles Vance',
+      speakerTitle: 'Starfleet Tactical Command',
+      portrait: 'admiral' as const,
+      dialogue: `Outstanding work breaking the Act I blockade, Captain. Long-range probes confirm Dominion battleships are harvesting Borg transwarp coils in this sector. Seek out the Derelict Borg Sphere to steal Shield Modulation Codes—they will strip the Borg Cube’s Adaptation before our final stand!`,
+      consequenceHint: 'WARNING: Enemy Armadas now coordinate Focus-Fire & target your ship Subsystems!',
+      accent: 'amber' as const,
+    }
+  }
+  return {
+    eyebrow: `ACT ${sector} • STARDATE ${58440 + sector * 12}.1 • RED ALERT SECTOR 001`,
+    title: 'UNIMATRIX TRANSWARP CONVERGENCE',
+    speakerName: 'Admiral Charles Vance',
+    speakerTitle: 'Starfleet Tactical Command',
+    portrait: 'admiral' as const,
+    dialogue: `This is it, ${flagshipName}. The Collective has opened a 6-ship Transwarp Conduit straight toward core Federation space. Every ally you rescued, every ship in your Warp Reserves, and every subsystem strike counts now. Hold the line!`,
+    consequenceHint: 'FINAL ACT: Keep Damage Control ready & watch enemy intent subsystem tags!',
+    accent: 'emerald' as const,
+  }
+}
+
+const SECTOR_TITLES = [
+  'Act I: The Briar Patch Collapse',
+  'Act II: Cardassian-Dominion Rift',
+  'Act III: Sector 001 Transwarp Hub',
+  'Act IV: Unimatrix Zero-One',
 ]
 
-const BIOME_POOL: SpaceBiomeId[] = ['frontier', 'nebula', 'planet', 'binary_star', 'asteroid_belt']
+const ACT_OBJECTIVES = [
+  'Break through the fractured border, build your task force, and intercept the 5-ship Borg Vanguard.',
+  'Disrupt Dominion-Cardassian salvage ops, capture Borg Modulation Codes, and survive the 6-ship Armada.',
+  'Stop the Unicomplex Transwarp Conduit from locking onto Earth before Threat hits critical.',
+  'Push deep into Borg Transwarp space and shatter the Collective command nexus.',
+]
 
 function pickRandom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
 export function generateCampaignMap(sector: number): CampaignMap {
-  const scaleBase = sector === 1 ? 0.85 : 1.0 + (sector - 1) * 0.22
+  // v5.0 Challenge Balance: Enemies scale meaningfully so sloppy play can lose ships or the run!
+  const scaleBase = sector === 1 ? 0.96 : 1.06 + (sector - 1) * 0.18
   const nodes: CampaignNode[] = []
 
   // Col 0: Beginning — Starbase Launch
@@ -453,14 +523,17 @@ export function generateCampaignMap(sector: number): CampaignMap {
     col: 0,
     row: 1,
     type: 'start',
-    name: `Starbase ${73 + sector}`,
+    name: `Starbase ${46 + sector}`,
     biome: 'planet',
     anomaly: 'clear_space',
     nextIds: ['c1-r0', 'c1-r2'],
     visited: true,
+    routeTag: 'STAGING POINT',
+    storySummary:
+      'Your flagship undocks under Red Alert. Choose North to confront Klingon border raiders head-on (+Dilithium, +Threat), or South to answer the SS Nightingale distress call (Rescue Escort + Morale).',
   })
 
-  // Col 1: Early Frontier
+  // Col 1: Early Fork — Aggressive Raid vs Rescue Corridor
   nodes.push(
     {
       id: 'c1-r0',
@@ -472,37 +545,59 @@ export function generateCampaignMap(sector: number): CampaignMap {
       anomaly: 'clear_space',
       nextIds: ['c2-r0', 'c2-r1'],
       visited: false,
+      routeTag: 'NORTH • BOUNTY RAID',
+      storySummary:
+        'A Klingon Bird-of-Prey & To’Duj Fighter Wing are plundering Starfleet supply beacons. Breaking them yields rich Dilithium & an immediate Tech Draft, but alerts regional patrols (+10 Threat).',
+      tacticalHint: 'Anti-Fighter Phasers shred the To’Duj Wing fast; target BoP Engines to stop its Cloak dodge!',
+      threatDelta: 10,
       enemyRoster: ['klingon_bop', 'klingon_fighters'],
       enemyScale: scaleBase,
-      rewardDilithium: 105,
+      rewardDilithium: 120,
+      introHail: {
+        speakerName: "Commander Kor'togh",
+        speakerTitle: "IKS Kor'togh • Klingon Vanguard",
+        portrait: 'klingon',
+        dialogue:
+          '"Federation dogs! Your Starbases burn and your borders crumble. Raise your shields—my To’Duj wing will carve your engines out of the sky!"',
+        consequenceHint: 'TIP: Destroy the To’Duj Fighters permanently with Phasers & target Kor’togh’s Engines!',
+        accent: 'rose',
+      },
     },
     {
       id: 'c1-r2',
       col: 1,
       row: 2,
       type: 'event',
-      name: 'Mutara Distress Call',
+      name: 'SS Nightingale Distress',
       biome: 'nebula',
       anomaly: 'mutara_nebula',
       nextIds: ['c2-r1', 'c2-r2'],
       visited: false,
+      routeTag: 'SOUTH • RESCUE LANE',
+      storySummary:
+        'Civilian medical convoy trapped in the Mutara Nebula alongside a battered Defiant-class escort. Saving them recruits a controllable ship & raises Fleet Morale (+15)!',
+      tacticalHint: 'High story payoff — recruits an extra controllable ship early for 2v3 fights!',
       eventId: 'distress_frigate',
     }
   )
 
-  // Col 2: Middle Act I
-  const midEvent1 = pickRandom(['ferengi_outpost', 'carrier_rendezvous', 'science_rendezvous'])
+  // Col 2: Middle Act I — Fleet Rendezvous vs Cardassian Blockade vs Starbase
+  const midEvent1 = sector === 1 ? 'carrier_rendezvous' : pickRandom(['carrier_rendezvous', 'science_rendezvous'])
   nodes.push(
     {
       id: 'c2-r0',
       col: 2,
       row: 0,
       type: 'event',
-      name: 'Binary Star Signal',
+      name: 'Binary Star Rendezvous',
       biome: 'binary_star',
       anomaly: 'ion_storm',
       nextIds: ['c3-r0', 'c3-r1'],
       visited: false,
+      routeTag: 'NORTH • ALLY RENDEZVOUS',
+      storySummary:
+        'A stranded Starfleet Carrier/Science vessel is broadcasting on encrypted Federation channels. Bring them into your fleet to gain Fighters, Bombers, or Reserve ships!',
+      tacticalHint: 'Best route to rapidly expand your controllable fleet before 4-5 ship enemy armadas!',
       eventId: midEvent1,
     },
     {
@@ -515,9 +610,23 @@ export function generateCampaignMap(sector: number): CampaignMap {
       anomaly: 'asteroid_field',
       nextIds: ['c3-r0', 'c3-r1', 'c3-r2'],
       visited: false,
+      routeTag: 'CENTER • BLOCKADE RUN',
+      storySummary:
+        'Gul Vetar’s Galor cruiser and Klingon mercenaries have mined the asteroid lane. Asteroid Field boosts Kinetic Crits (+18%)—cripple Vetar’s Weapons early!',
+      tacticalHint: 'Switch to PHALANX WALL against their Kinetic Torpedoes or PINCER to knock out Vetar’s Weapons!',
+      threatDelta: 8,
       enemyRoster: ['cardassian_galor', 'klingon_bop', 'klingon_fighters'],
-      enemyScale: scaleBase * 0.96,
-      rewardDilithium: 140,
+      enemyScale: scaleBase * 0.98,
+      rewardDilithium: 155,
+      introHail: {
+        speakerName: 'Gul Vetar',
+        speakerTitle: 'CDS Vetar • Cardassian 4th Order',
+        portrait: 'cardassian',
+        dialogue:
+          '"Ah, Starfleet—always flying straight into a firing corridor. My Spiral-Wave Disruptors are locked onto your Shield Emitters. Let us see how long your hulls endure!"',
+        consequenceHint: 'ENEMY INTEL: Cardassians focus-fire Shield Emitters. Keep Damage Control ready!',
+        accent: 'amber',
+      },
     },
     {
       id: 'c2-r2',
@@ -529,11 +638,14 @@ export function generateCampaignMap(sector: number): CampaignMap {
       anomaly: 'clear_space',
       nextIds: ['c3-r1', 'c3-r2'],
       visited: false,
+      routeTag: 'SOUTH • FLEET OVERHAUL',
+      storySummary:
+        'Safe Federation drydock. Restore 100% Hull & Subsystems across your entire fleet, commission extra controllable Warships into Warp Reserves, and purchase prototype tech!',
+      tacticalHint: 'Zero Threat gain — ideal if your hull or subsystems took heavy damage early.',
     }
   )
 
-  // Col 3: Middle Act II — Larger Enemy Armadas (4-5 Ships!)
-  const midEvent2 = pickRandom(['derelict_borg_probe', 'carrier_rendezvous', 'ferengi_outpost'])
+  // Col 3: Middle Act II — Critical Intel vs Elite 4-Ship Romulan Armada vs Dominion Task Force
   nodes.push(
     {
       id: 'c3-r0',
@@ -545,21 +657,39 @@ export function generateCampaignMap(sector: number): CampaignMap {
       anomaly: 'ion_storm',
       nextIds: ['c4-r0', 'c4-r2'],
       visited: false,
+      routeTag: 'NORTH • ELITE CLASH',
+      storySummary:
+        'A D’deridex Warbird leads 3 raiders inside an Ion Storm (+25% Energy Dmg). High risk of hull loss, but pays +200 Dilithium and a guaranteed Prototype Tech Draft!',
+      tacticalHint: 'Ion Storm supercharges Energy Phasers—target the Warbird’s Warp Core to stop its Plasma Torpedoes!',
+      threatDelta: 12,
       enemyRoster: ['romulan_warbird', 'klingon_bop', 'klingon_fighters', 'klingon_fighters'],
-      enemyScale: scaleBase * 0.95,
-      rewardDilithium: 185,
+      enemyScale: scaleBase * 0.98,
+      rewardDilithium: 200,
+      introHail: {
+        speakerName: 'Commander Tomalak',
+        speakerTitle: 'IRW Valdore • Romulan Star Empire',
+        portrait: 'romulan',
+        dialogue:
+          '"You trespass into Imperial salvage space, Federation. My Warbird’s cloak is engaged and our Plasma Torpedoes will burn straight through your armor!"',
+        consequenceHint: 'ELITE WARNING: 4 hostile ships in Ion Storm — watch Plasma Burn & Warp-In Reserves!',
+        accent: 'emerald',
+      },
     },
     {
       id: 'c3-r1',
       col: 3,
       row: 1,
       type: 'event',
-      name: 'Uncharted Anomaly',
-      biome: pickRandom(BIOME_POOL),
+      name: 'Derelict Borg Sphere',
+      biome: 'borg_conduit',
       anomaly: 'tachyon_rift',
       nextIds: ['c4-r0', 'c4-r2'],
       visited: false,
-      eventId: midEvent2,
+      routeTag: 'CENTER • BORG INTEL KEY',
+      storySummary:
+        'A dormant Borg Recon Sphere drifts inside a Tachyon Rift. Boarding it lets you steal BORG MODULATION CODES that permanently disable the Sector Boss Cube’s Adaptation!',
+      tacticalHint: 'MAJOR STORY PAYOFF: Capturing Borg Codes makes the final 5-6 ship Borg Boss far more beatable!',
+      eventId: 'derelict_borg_probe',
     },
     {
       id: 'c3-r2',
@@ -571,13 +701,27 @@ export function generateCampaignMap(sector: number): CampaignMap {
       anomaly: 'tachyon_rift',
       nextIds: ['c4-r2'],
       visited: false,
+      routeTag: 'SOUTH • RIFT INTERCEPT',
+      storySummary:
+        'A Jem’Hadar Battleship & Cardassian escort guard a wormhole relay inside a Tachyon Rift (+15⚡/t & faster Overdrive). Defeating them lowers sector Threat (-8)!',
+      tacticalHint: 'Jem’Hadar Polaron Beams punch through shields—use ECHELON SCREEN or disable their Weapons Array!',
+      threatDelta: -8,
       enemyRoster: ['dominion_bug', 'cardassian_galor', 'klingon_fighters'],
-      enemyScale: scaleBase * 0.96,
-      rewardDilithium: 160,
+      enemyScale: scaleBase * 0.98,
+      rewardDilithium: 175,
+      introHail: {
+        speakerName: 'Weyoun-7',
+        speakerTitle: 'Dominion Vanguard • Jem’Hadar Fleet',
+        portrait: 'dominion',
+        dialogue:
+          '"Captain, how delightfully predictable. Our Polaron arrays bypass Federation shields—surrender your vessel to the Founders, or watch your subsystems fail one by one."',
+        consequenceHint: 'TACTICAL NOTE: Polaron weapons ignore partial shields — knock out Dominion Weapons first!',
+        accent: 'rose',
+      },
     }
   )
 
-  // Col 4: Pre-Boss Staging — Forward Starbase OR 5-Ship Dominion Fleet!
+  // Col 4: Pre-Boss Staging — Forward Starbase OR 5-Ship Dominion Armada!
   nodes.push(
     {
       id: 'c4-r0',
@@ -589,6 +733,10 @@ export function generateCampaignMap(sector: number): CampaignMap {
       anomaly: 'clear_space',
       nextIds: ['c5-r1'],
       visited: false,
+      routeTag: 'NORTH • FINAL REARM',
+      storySummary:
+        'Last friendly Spacedock before the Borg Transwarp Conduit. Fully repair hull & subsystems, commission Warp Reserve ships, and stock upgrades for the 5-6 ship climax!',
+      tacticalHint: 'Strongly recommended before the Borg Boss if your fleet is below 75% hull.',
     },
     {
       id: 'c4-r2',
@@ -600,9 +748,24 @@ export function generateCampaignMap(sector: number): CampaignMap {
       anomaly: 'asteroid_field',
       nextIds: ['c5-r1'],
       visited: false,
+      routeTag: 'SOUTH • HIGH-RISK GAUNTLET',
+      storySummary:
+        'A brutal 5-ship Dominion-Cardassian blockade guarding prototype warp ordnance. Crushing them drops +250 Dilithium, a Prototype Upgrade, and cuts Boss Threat (-15)!',
+      tacticalHint: 'Bring Warp Reserves! Use ECHELON SCREEN against AoE sweeps and focus down enemy carriers/wings.',
+      threatDelta: -15,
+      moraleDelta: 12,
       enemyRoster: ['dominion_bug', 'cardassian_galor', 'klingon_bop', 'klingon_fighters', 'klingon_fighters'],
-      enemyScale: scaleBase * 0.94,
-      rewardDilithium: 225,
+      enemyScale: scaleBase * 0.96,
+      rewardDilithium: 250,
+      introHail: {
+        speakerName: 'First Kudak’Etan',
+        speakerTitle: 'Jem’Hadar 5-Ship Armada',
+        portrait: 'dominion',
+        dialogue:
+          '"Victory is life! Five warships stand between your task force and the conduit. We are the Jem’Hadar—we will break your flagship before you reach the Borg!"',
+        consequenceHint: '5-SHIP ARMADA: Warp In Reserves mid-battle & use Formations to survive focus-fire!',
+        accent: 'rose',
+      },
     }
   )
 
@@ -612,22 +775,37 @@ export function generateCampaignMap(sector: number): CampaignMap {
     col: 5,
     row: 1,
     type: 'boss',
-    name: sector === 1 ? 'Borg Armada (5 Ships)' : `Borg Transwarp Armada (6 Ships)`,
+    name: sector === 1 ? 'Borg Armada (5 Ships)' : 'Borg Transwarp Armada (6 Ships)',
     biome: 'borg_conduit',
     anomaly: sector % 2 === 1 ? 'tachyon_rift' : 'ion_storm',
     nextIds: [],
     visited: false,
+    routeTag: 'ACT CLIMAX • BORG CONDUIT',
+    storySummary:
+      'The Borg Tactical Cube emerges from an emerald transwarp aperture escorted by Borg Spheres and killable Drone Swarms. Destroy the Cube to seal the conduit and save the sector!',
+    tacticalHint:
+      'Alternate Phasers & Torpedoes (unless you stole Borg Codes!), shoot down Drone Swarms, and target the Cube’s Weapons or Shield Emitters!',
     enemyRoster:
       sector === 1
         ? ['borg_cube', 'borg_sphere', 'borg_sphere', 'borg_drones', 'borg_drones']
         : ['borg_cube', 'borg_sphere', 'borg_sphere', 'borg_sphere', 'borg_drones', 'borg_drones'],
-    enemyScale: scaleBase * 0.92,
-    rewardDilithium: 350,
+    enemyScale: scaleBase * 0.96,
+    rewardDilithium: 380,
+    introHail: {
+      speakerName: 'THE BORG COLLECTIVE',
+      speakerTitle: 'Tactical Cube 138 • Unimatrix Vanguard',
+      portrait: 'borg',
+      dialogue:
+        '"WE ARE THE BORG. LOWER YOUR SHIELDS AND SURRENDER YOUR SHIPS. WE WILL ADD YOUR BIOLOGICAL AND TECHNOLOGICAL DISTINCTIVENESS TO OUR OWN. RESISTANCE IS FUTILE."',
+      consequenceHint: 'BOSS ALERT: Cube launches killable Drone Swarms & fires Gravimetric Torpedoes. Protect your subsystems!',
+      accent: 'emerald',
+    },
   })
 
   return {
     sector,
-    sectorTitle: `${SYSTEM_NAMES[(sector - 1) % SYSTEM_NAMES.length]} — Sector ${sector}`,
+    sectorTitle: SECTOR_TITLES[(sector - 1) % SECTOR_TITLES.length],
+    actObjective: ACT_OBJECTIVES[(sector - 1) % ACT_OBJECTIVES.length],
     nodes,
     currentNodeId: 'c0-r1',
   }

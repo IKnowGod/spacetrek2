@@ -138,15 +138,15 @@ export function CombatEffectsCanvas({
       }
 
       // Layered turbulent volumetric fireballs (white-hot -> gold -> roaring orange -> deep crimson)
-      const fbCount = intensity === 'destroy' ? 6 : intensity === 'heavy' ? 3 : 1
+      const fbCount = intensity === 'destroy' ? 8 : intensity === 'heavy' ? 3 : 1
       for (let i = 0; i < fbCount; i++) {
         fireballsRef.current.push({
-          x: x + (Math.random() - 0.5) * (intensity === 'destroy' ? 54 : 18),
-          y: y + (Math.random() - 0.5) * (intensity === 'destroy' ? 34 : 12),
-          radius: 4,
-          maxRadius: intensity === 'destroy' ? 74 - i * 6 : intensity === 'heavy' ? 46 : 26,
-          life: -i * 55,
-          maxLife: intensity === 'destroy' ? 760 + i * 95 : intensity === 'heavy' ? 460 : 280,
+          x: x + (Math.random() - 0.5) * (intensity === 'destroy' ? 68 : 18),
+          y: y + (Math.random() - 0.5) * (intensity === 'destroy' ? 42 : 12),
+          radius: 6,
+          maxRadius: intensity === 'destroy' ? 88 - i * 5 : intensity === 'heavy' ? 48 : 26,
+          life: -i * 48,
+          maxLife: intensity === 'destroy' ? 880 + i * 95 : intensity === 'heavy' ? 460 : 280,
           coreColor: '#ffffff',
           midColor: i % 2 === 0 ? '#fef08a' : '#fb923c',
           outerColor: color === '#4ade80' ? '#16a34a' : '#dc2626',
@@ -157,49 +157,49 @@ export function CombatEffectsCanvas({
       shockwavesRef.current.push({
         x,
         y,
-        radius: 8,
-        maxRadius: intensity === 'destroy' ? 195 : intensity === 'heavy' ? 105 : 58,
+        radius: 10,
+        maxRadius: intensity === 'destroy' ? 235 : intensity === 'heavy' ? 110 : 58,
         life: 0,
-        maxLife: intensity === 'destroy' ? 880 : 440,
+        maxLife: intensity === 'destroy' ? 980 : 440,
         color: intensity === 'destroy' ? '#38bdf8' : color,
-        lineWidth: intensity === 'destroy' ? 6 : 3.5,
+        lineWidth: intensity === 'destroy' ? 7.5 : 3.5,
       })
       if (intensity === 'destroy') {
         shockwavesRef.current.push({
           x,
           y,
-          radius: 6,
-          maxRadius: 155,
-          life: -70,
-          maxLife: 720,
+          radius: 8,
+          maxRadius: 190,
+          life: -60,
+          maxLife: 820,
           color: '#f97316',
-          lineWidth: 7,
+          lineWidth: 8,
           tilt: 0.25,
         })
       }
 
       // Blazing tumbling hull debris shards & plasma ember sparks!
-      const count = intensity === 'destroy' ? 85 : intensity === 'heavy' ? 34 : 16
+      const count = intensity === 'destroy' ? 120 : intensity === 'heavy' ? 36 : 16
       const palette =
         color === '#4ade80'
           ? ['#ffffff', '#bbf7d0', '#4ade80', '#16a34a']
           : ['#ffffff', '#fef08a', '#fb923c', '#ef4444', '#38bdf8']
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2
-        const sp = (intensity === 'destroy' ? 2.2 : 1.4) + Math.random() * (intensity === 'destroy' ? 7.5 : 4.2)
+        const sp = (intensity === 'destroy' ? 2.4 : 1.4) + Math.random() * (intensity === 'destroy' ? 8.8 : 4.2)
         particlesRef.current.push({
-          x: x + (Math.random() - 0.5) * 18,
-          y: y + (Math.random() - 0.5) * 12,
+          x: x + (Math.random() - 0.5) * 24,
+          y: y + (Math.random() - 0.5) * 16,
           vx: Math.cos(a) * sp,
           vy: Math.sin(a) * sp,
           life: 0,
-          maxLife: (intensity === 'destroy' ? 620 : 320) + Math.random() * 680,
-          size: (i % 4 === 0 ? 3.5 : 1.8) + Math.random() * 3.2,
-          color: i % 4 === 0 ? '#cbd5e1' : palette[i % palette.length],
-          glow: i % 4 !== 0,
-          shard: i % 4 === 0,
+          maxLife: (intensity === 'destroy' ? 760 : 320) + Math.random() * 780,
+          size: (i % 3 === 0 ? 4.2 : 2.0) + Math.random() * 3.4,
+          color: i % 3 === 0 ? '#cbd5e1' : palette[i % palette.length],
+          glow: i % 3 !== 0,
+          shard: i % 3 === 0,
           angle: Math.random() * Math.PI * 2,
-          spin: (Math.random() - 0.5) * 0.24,
+          spin: (Math.random() - 0.5) * 0.28,
         })
       }
     }
@@ -207,13 +207,16 @@ export function CombatEffectsCanvas({
     for (const ex of explosions) {
       if (seenExplosionsRef.current.has(ex.id)) continue
       seenExplosionsRef.current.add(ex.id)
-      const pos = getCenterRef.current(ex.shipUid)
+      const livePos = getCenterRef.current(ex.shipUid)
+      const pos =
+        livePos ?? (typeof ex.x === 'number' && typeof ex.y === 'number' ? { x: ex.x, y: ex.y } : null)
       if (!pos) continue
       triggerBlast(pos.x, pos.y, ex.intensity, ex.color)
       if (ex.intensity === 'destroy') {
-        // 2 extra staggered internal hull-breach chain detonations!
-        setTimeout(() => triggerBlast(pos.x + 26, pos.y - 12, 'heavy', '#f97316'), 180)
-        setTimeout(() => triggerBlast(pos.x - 22, pos.y + 14, 'destroy', '#38bdf8'), 360)
+        // Staggered internal deck explosions leading into a blinding final Warp Core Breach!
+        setTimeout(() => triggerBlast(pos.x + 28, pos.y - 14, 'heavy', '#f97316'), 160)
+        setTimeout(() => triggerBlast(pos.x - 24, pos.y + 15, 'heavy', '#fbbf24'), 320)
+        setTimeout(() => triggerBlast(pos.x, pos.y, 'destroy', '#38bdf8'), 460)
       }
     }
   }, [explosions])
@@ -828,7 +831,7 @@ export function CombatEffectsCanvas({
   return (
     <canvas
       ref={canvasRef}
-      className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+      className="pointer-events-none absolute inset-0 z-30 h-full w-full"
       aria-hidden="true"
     />
   )

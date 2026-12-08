@@ -43,6 +43,32 @@ export type SpaceBiomeId =
 
 export type PowerStance = 'weapons' | 'shields' | 'impulse'
 
+export type SubsystemId = 'weapons' | 'shields' | 'engines' | 'reactor'
+
+export type TargetSubsystem = 'hull' | SubsystemId
+
+export type SubsystemHealthMap = Record<SubsystemId, number>
+
+export type FleetFormationId = 'wedge' | 'phalanx' | 'pincer' | 'echelon'
+
+export interface FleetFormationDefinition {
+  id: FleetFormationId
+  name: string
+  shortLabel: string
+  tagline: string
+  bonuses: string
+  tradeoff: string
+  offenseMult: number
+  incomingMult: number
+  critBonus: number
+  evasionBonus: number
+  subsystemDmgMult: number
+  splashMitigation: number
+  shieldRegenBonus: number
+  reactorRegenBonus: number
+  accentColor: string
+}
+
 export type DamageType = 'energy' | 'kinetic' | 'utility'
 
 export type AttackVfxType =
@@ -258,12 +284,23 @@ export interface ShipBattleState {
   overdriveRate: number
   overdrive: number
   stance: PowerStance
+  /** Live targetable subsystem integrities (0..100). <50 = Damaged, 0 = Offline! */
+  subsystems: SubsystemHealthMap
   statuses: StatusEffect[]
   usedOneTimeMoves: string[]
   firstAttackDone: boolean
 }
 
 export type MapNodeType = 'start' | 'combat' | 'event' | 'starbase' | 'elite' | 'boss'
+
+export type PortraitId =
+  | 'admiral'
+  | 'tactical'
+  | 'klingon'
+  | 'romulan'
+  | 'cardassian'
+  | 'dominion'
+  | 'borg'
 
 export interface CampaignNode {
   id: string
@@ -275,6 +312,21 @@ export interface CampaignNode {
   anomaly: AnomalyId
   nextIds: string[]
   visited: boolean
+  /** Narrative lane & tactical briefing so route choices have real meaning */
+  routeTag?: string
+  storySummary: string
+  tacticalHint?: string
+  threatDelta?: number
+  moraleDelta?: number
+  storyFlag?: string
+  introHail?: {
+    speakerName: string
+    speakerTitle: string
+    portrait: PortraitId
+    dialogue: string
+    consequenceHint?: string
+    accent: 'cyan' | 'amber' | 'emerald' | 'rose'
+  }
   enemyRoster?: ShipClassId[]
   enemyScale?: number
   rewardDilithium?: number
@@ -284,8 +336,15 @@ export interface CampaignNode {
 export interface CampaignMap {
   sector: number
   sectorTitle: string
+  actObjective: string
   nodes: CampaignNode[]
   currentNodeId: string
+}
+
+export interface CampaignStoryState {
+  threatLevel: number // 0..100: raises enemy fleet combat readiness & armor
+  fleetMorale: number // 0..100: boosts fleet crit & repair efficiency
+  storyFlags: string[] // persistent story outcomes carrying across Acts I-III
 }
 
 export interface StoryChoice {
@@ -295,6 +354,9 @@ export interface StoryChoice {
   outcomeText: string
   dilithiumDelta?: number
   hullDeltaPct?: number
+  threatDelta?: number
+  moraleDelta?: number
+  storyFlag?: string
   freeUpgrade?: boolean
   recruitShipClass?: PlayerShipClassId
   triggerCombat?: {
@@ -309,8 +371,17 @@ export interface StoryEventDefinition {
   title: string
   tag: string
   biome: SpaceBiomeId
+  speakerName?: string
+  speakerTitle?: string
+  portrait?: PortraitId
   narrative: string
   choices: StoryChoice[]
+}
+
+export interface EnemyIntentPlan {
+  move: MoveDefinition
+  targetUid: string
+  targetSubsystem: TargetSubsystem
 }
 
 export type GameScreen = 'select' | 'map' | 'event' | 'starbase' | 'combat' | 'upgrade' | 'summary'
@@ -346,6 +417,9 @@ export interface CombatResolution {
   armorDamage: number
   hullDamage: number
   totalDamage: number
+  targetSubsystem: TargetSubsystem
+  subsystemDamage: number
+  subsystemCrossedState?: 'damaged' | 'offline' | null
   shieldBreakTriggered: boolean
   shieldBreakBonusDmg: number
   reflectedDamage: number
@@ -379,6 +453,9 @@ export interface ActiveVfxEvent {
 export interface ExplosionEvent2D {
   id: string
   shipUid: string
+  /** Pre-captured stage pixel coordinates so explosions fire reliably even after ship unmounts */
+  x?: number
+  y?: number
   intensity: 'hit' | 'heavy' | 'destroy' | 'warp_in' | 'detach'
   color: string
   startedAt: number
@@ -386,10 +463,29 @@ export interface ExplosionEvent2D {
 
 export interface CinematicBanner {
   id: string
-  kind: 'warp_in' | 'warp_out' | 'reinforcement' | 'corvette_detach' | 'ultimate' | 'boss_intro' | 'victory'
+  kind:
+    | 'warp_transit'
+    | 'bridge_comms'
+    | 'warp_in'
+    | 'warp_out'
+    | 'reinforcement'
+    | 'corvette_detach'
+    | 'ultimate'
+    | 'boss_intro'
+    | 'ship_breach'
+    | 'victory'
   eyebrow: string
   title: string
   subtitle?: string
+  dialogue?: string
+  speakerName?: string
+  speakerTitle?: string
+  portrait?: PortraitId
+  stardate?: string
+  consequenceHint?: string
+  fleetPreviewClasses?: ShipClassId[]
+  /** True for interactive story/boss cutscenes the player clicks Continue or presses Space to advance */
+  interactive?: boolean
   accent: 'cyan' | 'amber' | 'emerald' | 'rose'
 }
 

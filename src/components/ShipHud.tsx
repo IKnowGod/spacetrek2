@@ -1,15 +1,27 @@
 import { AlertTriangle, Cpu, Shield, ShieldAlert, Skull, Zap } from 'lucide-react'
+import { SUBSYSTEM_META } from '../data/formations'
 import { UPGRADE_CATALOG } from '../data/roguelite'
-import type { ShipBattleState, UpgradeId } from '../types/game'
+import type { ShipBattleState, SubsystemId, TargetSubsystem, UpgradeId } from '../types/game'
 
 interface ShipHudProps {
   ship: ShipBattleState
   align: 'left' | 'right'
   isActiveTurn?: boolean
   upgrades?: UpgradeId[]
+  selectedTargetSubsystem?: TargetSubsystem
+  onClickSubsystem?: (sub: SubsystemId) => void
 }
 
-export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: ShipHudProps) {
+const SUB_KEYS: SubsystemId[] = ['weapons', 'shields', 'engines', 'reactor']
+
+export function ShipHud({
+  ship,
+  align,
+  isActiveTurn = false,
+  upgrades = [],
+  selectedTargetSubsystem,
+  onClickSubsystem,
+}: ShipHudProps) {
   const shieldPct =
     ship.maxShields > 0 ? Math.max(0, Math.min(100, (ship.shields / ship.maxShields) * 100)) : 0
   const armorPct =
@@ -31,7 +43,7 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
 
   return (
     <div
-      className={`glass-panel relative min-w-0 w-full sm:max-w-[335px] rounded-xl px-2 py-1.5 sm:px-3.5 sm:py-2.5 transition-all duration-300 ${
+      className={`glass-panel relative min-w-0 w-full sm:max-w-[345px] rounded-xl px-2 py-1.5 sm:px-3 sm:py-2 transition-all duration-300 ${
         isLowHull
           ? 'ring-1 ring-red-500/60'
           : ship.isBoss
@@ -61,7 +73,7 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
               <AlertTriangle className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 animate-pulse text-red-400" />
             )}
           </div>
-          <p className="truncate text-[9px] sm:text-[11px] font-semibold tracking-wide text-slate-400">
+          <p className="truncate text-[9px] sm:text-[10px] font-semibold tracking-wide text-slate-400">
             {ship.className}
             <span className="hidden sm:inline text-slate-500"> • {ship.registry}</span>
           </p>
@@ -77,12 +89,12 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
       </div>
 
       {/* Stat Bars */}
-      <div className="mt-1.5 space-y-1">
+      <div className="mt-1 space-y-1">
         <div className="flex items-center gap-1 sm:gap-1.5">
-          <span className="font-mono-tech w-6 sm:w-9 shrink-0 text-[8px] sm:text-[10px] font-semibold tracking-wider text-cyan-300 uppercase">
+          <span className="font-mono-tech w-6 sm:w-8 shrink-0 text-[8px] sm:text-[9px] font-semibold tracking-wider text-cyan-300 uppercase">
             SHD
           </span>
-          <div className="relative h-2 sm:h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/95 ring-1 ring-white/5">
+          <div className="relative h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/95 ring-1 ring-white/5">
             <div
               className={`h-full rounded-full transition-all duration-500 ease-out ${
                 ship.faction === 'borg' || ship.faction === 'romulan'
@@ -92,31 +104,31 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
               style={{ width: `${shieldPct}%` }}
             />
           </div>
-          <span className="font-mono-tech w-10 sm:w-14 shrink-0 text-right text-[8px] sm:text-[10px] font-semibold text-cyan-200">
+          <span className="font-mono-tech w-11 sm:w-14 shrink-0 text-right text-[8px] sm:text-[9px] font-semibold text-cyan-200">
             {Math.ceil(ship.shields)}/{ship.maxShields}
           </span>
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5">
-          <span className="font-mono-tech w-6 sm:w-9 shrink-0 text-[8px] sm:text-[10px] font-semibold tracking-wider text-amber-300 uppercase">
+          <span className="font-mono-tech w-6 sm:w-8 shrink-0 text-[8px] sm:text-[9px] font-semibold tracking-wider text-amber-300 uppercase">
             ARM
           </span>
-          <div className="relative h-1.5 sm:h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/95 ring-1 ring-white/5">
+          <div className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/95 ring-1 ring-white/5">
             <div
               className="h-full rounded-full bg-gradient-to-r from-amber-600 via-amber-400 to-yellow-300 transition-all duration-500 ease-out"
               style={{ width: `${armorPct}%` }}
             />
           </div>
-          <span className="font-mono-tech w-10 sm:w-14 shrink-0 text-right text-[8px] sm:text-[10px] font-semibold text-amber-200">
+          <span className="font-mono-tech w-11 sm:w-14 shrink-0 text-right text-[8px] sm:text-[9px] font-semibold text-amber-200">
             {Math.ceil(ship.armor)}/{ship.maxArmor}
           </span>
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5">
-          <span className="font-mono-tech w-6 sm:w-9 shrink-0 text-[8px] sm:text-[10px] font-semibold tracking-wider text-emerald-300 uppercase">
+          <span className="font-mono-tech w-6 sm:w-8 shrink-0 text-[8px] sm:text-[9px] font-semibold tracking-wider text-emerald-300 uppercase">
             HUL
           </span>
-          <div className="relative h-2 sm:h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/95 ring-1 ring-white/5">
+          <div className="relative h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/95 ring-1 ring-white/5">
             <div
               className={`h-full rounded-full bg-gradient-to-r ${hullColorClass} transition-all duration-500 ease-out ${
                 isLowHull ? 'animate-pulse' : ''
@@ -125,7 +137,7 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
             />
           </div>
           <span
-            className={`font-mono-tech w-10 sm:w-14 shrink-0 text-right text-[8px] sm:text-[10px] font-bold ${
+            className={`font-mono-tech w-11 sm:w-14 shrink-0 text-right text-[8px] sm:text-[9px] font-bold ${
               isLowHull ? 'text-red-400' : 'text-slate-200'
             }`}
           >
@@ -133,8 +145,8 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
           </span>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 pt-0.5">
-          <span className="font-mono-tech w-6 sm:w-9 shrink-0 text-[8px] sm:text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+        <div className="flex items-center gap-1 sm:gap-1.5">
+          <span className="font-mono-tech w-6 sm:w-8 shrink-0 text-[8px] sm:text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
             PWR
           </span>
           <div className="relative h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/95">
@@ -143,22 +155,72 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
               style={{ width: `${reactorPct}%` }}
             />
           </div>
-          <span className="font-mono-tech w-10 sm:w-14 shrink-0 text-right text-[8px] sm:text-[9px] text-slate-400">
+          <span className="font-mono-tech w-11 sm:w-14 shrink-0 text-right text-[8px] sm:text-[9px] text-slate-400">
             +{ship.reactorRegen}/t
           </span>
         </div>
       </div>
 
+      {/* Live 4-Subsystem Integrity Telemetry Strip (clickable on Enemy HUD to target!) */}
+      <div className="mt-1.5 grid grid-cols-4 gap-1">
+        {SUB_KEYS.map((key) => {
+          const val = Math.round(ship.subsystems[key])
+          const meta = SUBSYSTEM_META[key]
+          const isOffline = val <= 0
+          const isDamaged = val > 0 && val < 50
+          const isTargeted = Boolean(onClickSubsystem && selectedTargetSubsystem === key)
+
+          const statusClass = isOffline
+            ? 'border-red-500/80 bg-red-950/90 text-red-200 animate-pulse'
+            : isDamaged
+              ? 'border-amber-400/70 bg-amber-950/80 text-amber-200'
+              : 'border-slate-700/75 bg-slate-900/80 text-slate-300'
+
+          const content = (
+            <>
+              <span className="font-mono-tech text-[7px] sm:text-[8px] font-extrabold tracking-wider">
+                {meta.short}
+              </span>
+              <span className="font-mono-tech text-[7px] sm:text-[8px] font-bold">
+                {isOffline ? 'OFF' : `${val}%`}
+              </span>
+            </>
+          )
+
+          return onClickSubsystem ? (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onClickSubsystem(key)}
+              title={`Click to target ${ship.name}'s ${meta.name} (${val}%). <50%: ${meta.damagedEffect} | 0%: ${meta.offlineEffect}`}
+              className={`flex cursor-pointer items-center justify-between rounded border px-1 py-0.5 transition ${statusClass} ${
+                isTargeted ? 'ring-1 ring-amber-300 border-amber-300 bg-amber-950/90 text-amber-100' : 'hover:border-rose-400/70'
+              }`}
+            >
+              {content}
+            </button>
+          ) : (
+            <div
+              key={key}
+              title={`${meta.name}: ${val}%. <50%: ${meta.damagedEffect} | 0%: ${meta.offlineEffect}`}
+              className={`flex items-center justify-between rounded border px-1 py-0.5 ${statusClass}`}
+            >
+              {content}
+            </div>
+          )
+        })}
+      </div>
+
       {/* Status Effect Badges + Installed Tech Upgrades */}
       {(ship.statuses.length > 0 || upgrades.length > 0) && (
         <div
-          className={`mt-1.5 flex flex-wrap gap-1 ${isRight ? 'justify-end' : 'justify-start'}`}
+          className={`mt-1 flex flex-wrap gap-1 ${isRight ? 'justify-end' : 'justify-start'}`}
         >
           {ship.statuses.map((st) => (
             <span
               key={st.id}
               title={`${st.name}: ${st.description} (${st.turnsRemaining}t)`}
-              className={`font-mono-tech inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-semibold tracking-tight ${
+              className={`font-mono-tech inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8px] sm:text-[9px] font-semibold tracking-tight ${
                 st.isBuff
                   ? 'bg-cyan-950/85 text-cyan-200 border border-cyan-400/30'
                   : 'bg-red-950/85 text-rose-200 border border-rose-500/35'
@@ -179,7 +241,7 @@ export function ShipHud({ ship, align, isActiveTurn = false, upgrades = [] }: Sh
               <span
                 key={uid}
                 title={`${u.name}: ${u.description}`}
-                className="font-mono-tech inline-flex items-center gap-0.5 rounded bg-amber-950/75 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200 border border-amber-400/30"
+                className="font-mono-tech inline-flex items-center gap-0.5 rounded bg-amber-950/75 px-1.5 py-0.5 text-[8px] sm:text-[9px] font-semibold text-amber-200 border border-amber-400/30"
               >
                 <Cpu className="h-2.5 w-2.5 text-amber-400" />
                 <span className="hidden sm:inline">{u.name}</span>
